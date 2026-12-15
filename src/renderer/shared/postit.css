@@ -1,0 +1,128 @@
+/* Shared post-it look, used by the pop-ups and by the manager window. */
+
+@font-face {
+  font-family: 'Patrick Hand';
+  font-style: normal;
+  font-weight: 400;
+  src: url('../../../node_modules/@fontsource/patrick-hand/files/patrick-hand-latin-400-normal.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: 'Patrick Hand';
+  font-style: normal;
+  font-weight: 400;
+  src: url('../../../node_modules/@fontsource/patrick-hand/files/patrick-hand-latin-ext-400-normal.woff2') format('woff2');
+  unicode-range: U+0100-02AF, U+0304, U+0308, U+0329, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
+/*
+  Structure:
+  <div class="postit color-yellow">        rotation + shadow + colours
+    <div class="paper">…content…</div>     paper with the corner cut off
+    <div class="paper-curl"></div>          folded-back corner
+  </div>
+*/
+.postit {
+  --paper: #fff38a;
+  --paper-top: #f6e46a;
+  --fold-light: #fffbd6;
+  --fold-dark: #e6d35a;
+  --ink: #2f2b24;
+  --ink-soft: rgba(47, 43, 36, 0.62);
+  --corner: 26px;
+  --rot: 0deg;
+
+  position: relative;
+  display: block;
+  width: 280px;
+  transform: rotate(var(--rot));
+  /* drop-shadow follows the cut corner, unlike box-shadow */
+  filter:
+    drop-shadow(0 1px 1px rgba(0, 0, 0, 0.14))
+    drop-shadow(0 9px 12px rgba(0, 0, 0, 0.2));
+}
+
+.paper {
+  position: relative;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 280px;
+  padding: 32px 24px 30px;
+  display: flex;
+  flex-direction: column;
+  color: var(--ink);
+  font-family: 'Patrick Hand', 'Chalkboard SE', 'Marker Felt', 'Comic Sans MS', cursive;
+  font-size: 22px;
+  line-height: 1.25;
+  /* Slightly darker adhesive strip at the top */
+  background: linear-gradient(180deg, var(--paper-top) 0, var(--paper) 44px, var(--paper) 100%);
+  -webkit-mask-image: linear-gradient(-45deg, transparent var(--corner), #000 calc(var(--corner) + 0.6px));
+  mask-image: linear-gradient(-45deg, transparent var(--corner), #000 calc(var(--corner) + 0.6px));
+}
+
+.paper-curl {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: calc(var(--corner) * 1.41421);
+  height: calc(var(--corner) * 1.41421);
+  pointer-events: none;
+  background: linear-gradient(to bottom right, var(--fold-dark) 0%, var(--fold-light) 38%, #fffdf3 49.4%, transparent 50.2%);
+  border-top-left-radius: 3px;
+  filter: drop-shadow(-1.5px -1.5px 1.5px rgba(0, 0, 0, 0.18));
+}
+
+.color-yellow { --paper: #fff38a; --paper-top: #f6e46a; --fold-light: #fffbd6; --fold-dark: #e6d35a; }
+.color-pink   { --paper: #ffc4dc; --paper-top: #fbaecd; --fold-light: #ffeaf3; --fold-dark: #eea6c2; }
+.color-blue   { --paper: #b9e3ff; --paper-top: #a2d6fa; --fold-light: #e8f6ff; --fold-dark: #96c6e6; }
+.color-green  { --paper: #cdf3b4; --paper-top: #b7e89a; --fold-light: #f0fde6; --fold-dark: #a8d98c; }
+.color-orange { --paper: #ffd296; --paper-top: #fcbe72; --fold-light: #fff1dc; --fold-dark: #eab06b; }
+
+.swatch.color-yellow { background: #fff38a; }
+.swatch.color-pink   { background: #ffc4dc; }
+.swatch.color-blue   { background: #b9e3ff; }
+.swatch.color-green  { background: #cdf3b4; }
+.swatch.color-orange { background: #ffd296; }
+
+.paper-badge {
+  position: absolute;
+  top: 9px;
+  left: 14px;
+  font-size: 14px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--ink-soft);
+}
+
+.paper-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  flex: 0 0 auto;
+}
+
+/* Hand-drawn style controls on the paper */
+.paper button,
+.paper input {
+  font: inherit;
+  color: var(--ink);
+}
+
+.ink-button {
+  appearance: none;
+  border: 2px solid rgba(47, 43, 36, 0.55);
+  border-radius: 14px 10px 13px 9px / 9px 13px 10px 14px;
+  background: rgba(255, 255, 255, 0.35);
+  padding: 2px 10px 1px;
+  font-size: 18px;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.15s ease, transform 0.1s ease;
+}
+.ink-button:hover { background: rgba(255, 255, 255, 0.65); }
+.ink-button:active { transform: translateY(1px) rotate(-0.5deg); }
+.ink-button:focus-visible { outline: 2px dashed var(--ink-soft); outline-offset: 2px; }
+.ink-button.primary { background: rgba(47, 43, 36, 0.85); color: var(--paper); border-color: transparent; }
+.ink-button.primary:hover { background: rgba(47, 43, 36, 1); }
+.ink-button[disabled] { opacity: 0.55; cursor: default; }

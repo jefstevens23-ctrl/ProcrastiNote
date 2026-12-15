@@ -1,0 +1,25 @@
+{
+  "name": "procrastinote",
+  "productName": "ProcrastiNote",
+  "version": "1.0.0",
+  "description": "Study sticky notes that pop up while you work.",
+  "main": "src/main/main.js",
+  "license": "MIT",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test tests/unit/",
+    "test:e2e": "node --test --test-concurrency=1 tests/e2e/",
+    "icons": "node scripts/make-icons.js",
+    "package": "node scripts/package.js",
+    "install-app": "node scripts/install-app.js"
+  },
+  "dependencies": {
+    "@fontsource/patrick-hand": "^5.3.1"
+  },
+  "devDependencies": {
+    "@electron/packager": "^20.3.1",
+    "electron": "^45.7.0",
+    "playwright": "^1.66.0"
+  }
+}
