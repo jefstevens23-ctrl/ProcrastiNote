@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:">
+  <title>ProcrastiNote</title>
+  <link rel="stylesheet" href="../shared/postit.css">
+  <link rel="stylesheet" href="manager.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true"></span>
+      <span class="brand-name">ProcrastiNote</span>
+    </div>
+    <nav class="tabs" role="tablist">
+      <button class="tab active" type="button" role="tab" data-view="notes" data-i18n="tabNotes"></button>
+      <button class="tab" type="button" role="tab" data-view="settings" data-i18n="tabSettings"></button>
+    </nav>
+    <button class="btn primary" id="new-note" type="button">
+      <span aria-hidden="true">＋</span> <span data-i18n="newNote"></span>
+    </button>
+  </header>
+
+  <main>
+    <section class="view" id="view-notes">
+      <div class="empty" id="empty" hidden>
+        <div class="empty-note postit color-yellow">
+          <div class="paper"><div class="paper-text">a² + b² = c²</div></div>
+          <div class="paper-curl"></div>
+        </div>
+        <h2 data-i18n="emptyTitle"></h2>
+        <p data-i18n="emptyText"></p>
+        <button class="btn primary" id="empty-new" type="button">
+          <span aria-hidden="true">＋</span> <span data-i18n="newNote"></span>
+        </button>
+      </div>
+      <div class="board" id="board"></div>
+    </section>
+
+    <section class="view" id="view-settings" hidden>
+      <form class="settings" id="settings-form" novalidate>
+        <fieldset class="card-panel">
+          <legend data-i18n="settingsInterval"></legend>
+          <p class="muted" data-i18n="settingsIntervalHint"></p>
+          <div class="row">
+            <label class="field">
+              <span data-i18n="settingsMin"></span>
+              <input type="number" id="s-min" min="1" max="1440" step="1" required>
+            </label>
+            <label class="field">
+              <span data-i18n="settingsMax"></span>
+              <input type="number" id="s-max" min="1" max="1440" step="1" required>
+            </label>
+          </div>
+        </fieldset>
+        <fieldset class="card-panel">
+          <legend data-i18n="settingsReminder"></legend>
+          <p class="muted" data-i18n="settingsReminderHint"></p>
+          <label class="field narrow">
+            <input type="number" id="s-reminder" min="5" max="600" step="1" required>
+          </label>
+        </fieldset>
+        <fieldset class="card-panel">
+          <label class="switch-row">
+            <input type="checkbox" id="s-login" class="switch">
+            <span data-i18n="settingsLogin"></span>
+          </label>
+        </fieldset>
+        <p class="error" id="settings-error" role="alert"></p>
+        <div class="settings-actions">
+          <button class="btn primary" type="submit" data-i18n="save"></button>
+        </div>
+        <p class="muted small"><span data-i18n="settingsData"></span><br><code id="data-path"></code></p>
+      </form>
+    </section>
+  </main>
+
+  <dialog class="editor" id="editor">
+    <form id="editor-form" method="dialog" novalidate>
+      <div class="editor-grid">
+        <div class="editor-fields">
+          <h2 id="editor-title"></h2>
+
+          <label class="field">
+            <span id="text-label" data-i18n="fieldText"></span>
+            <textarea id="f-text" rows="5" maxlength="2000" required></textarea>
+            <small class="muted" data-i18n="fieldTextHint"></small>
+          </label>
+
+          <div class="field">
+            <span data-i18n="fieldColor"></span>
+            <div class="swatches" id="f-colors" role="radiogroup"></div>
+          </div>
+
+          <div class="field">
+            <span data-i18n="fieldType"></span>
+            <div class="segmented" role="radiogroup">
+              <label><input type="radio" name="type" value="reminder" checked><span data-i18n="typeReminder"></span></label>
+              <label><input type="radio" name="type" value="question"><span data-i18n="typeQuestion"></span></label>
+            </div>
+            <small class="muted" id="type-hint"></small>
+          </div>
+
+          <div id="question-fields" hidden>
+            <div class="field">
+              <span data-i18n="fieldMode"></span>
+              <div class="segmented" role="radiogroup">
+                <label><input type="radio" name="mode" value="choice" checked><span data-i18n="modeChoice"></span></label>
+                <label><input type="radio" name="mode" value="input"><span data-i18n="modeInput"></span></label>
+              </div>
+            </div>
+
+            <div class="field" id="choice-fields">
+              <span data-i18n="fieldOptions"></span>
+              <div class="options-editor" id="f-options"></div>
+              <button class="btn link" id="add-option" type="button">＋ <span data-i18n="addOption"></span></button>
+            </div>
+
+            <label class="field" id="input-fields" hidden>
+              <span data-i18n="fieldAnswers"></span>
+              <textarea id="f-answers" rows="3" maxlength="2000"></textarea>
+              <small class="muted" data-i18n="fieldAnswersHint"></small>
+            </label>
+          </div>
+
+          <p class="error" id="editor-error" role="alert"></p>
+        </div>
+
+        <aside class="editor-preview">
+          <span class="preview-label" data-i18n="previewLabel"></span>
+          <div class="postit color-yellow" id="preview">
+            <div class="paper">
+              <span class="paper-badge" id="preview-badge"></span>
+              <div class="paper-text" id="preview-text"></div>
+              <div class="preview-extra" id="preview-extra"></div>
+            </div>
+            <div class="paper-curl"></div>
+          </div>
+        </aside>
+      </div>
+
+      <footer class="editor-footer">
+        <button class="btn danger" id="editor-delete" type="button" data-i18n="delete"></button>
+        <span class="spacer"></span>
+        <button class="btn" id="editor-cancel" type="button" data-i18n="cancel"></button>
+        <button class="btn primary" id="editor-save" type="submit" data-i18n="save"></button>
+      </footer>
+    </form>
+  </dialog>
+
+  <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+
+  <script src="manager.js"></script>
+</body>
+</html>
