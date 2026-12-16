@@ -27,7 +27,8 @@ The small things are the hardest to remember: a formula, a definition, the one c
 
 ## Screenshots
 
-<!-- Add a screenshot of ProcrastiNote on your own desktop here, for example docs/screenshots/desktop.png -->
+<img width="1372" height="868" alt="SCREENSHOT PROCRASTINO1" src="https://github.com/user-attachments/assets/5b8a7bcf-c75b-4f07-94ec-7ab308695479" />
+<img width="1568" height="642" alt="SHREENSHOT PROCRASTINOTE2" src="https://github.com/user-attachments/assets/8b81f505-97d2-4ffc-a785-9ff321ea8378" />
 
 | Pop-up reminder | Multiple-choice question | Typed answer |
 | :---: | :---: | :---: |
