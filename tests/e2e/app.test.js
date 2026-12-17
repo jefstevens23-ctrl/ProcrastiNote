@@ -41,11 +41,34 @@ async function shot(page, name, options = {}) {
   await page.screenshot({ path: path.join(SHOTS, name), ...options });
 }
 
-async function createNote(manager, { text, color, type, mode, options, correct, answers }) {
+/** Selects characters [start, end) of the rich text editor. */
+async function selectText(manager, start, end) {
+  await manager.evaluate(([from, to]) => {
+    const root = document.getElementById('f-text');
+    const a = window.RichText.positionAt(root, from);
+    const b = window.RichText.positionAt(root, to);
+    root.focus();
+    const range = document.createRange();
+    range.setStart(a.node, a.offset);
+    range.setEnd(b.node, b.offset);
+    const sel = window.getSelection();
+    sel.removeAllRanges();
+    sel.addRange(range);
+  }, [start, end]);
+}
+
+async function createNote(manager, { title, text, color, type, mode, options, correct, answers, folder, formats = [], shotName }) {
   await manager.click('#new-note');
   await manager.waitForSelector('#editor[open]');
-  await manager.fill('#f-text', text);
+  if (title) await manager.fill('#f-title', title);
+  await manager.click('#f-text');
+  await manager.keyboard.type(text);
+  for (const { start, end, action } of formats) {
+    await selectText(manager, start, end);
+    await manager.click(`#toolbar ${action}`);
+  }
   if (color) await manager.click(`#f-colors .swatch.color-${color}`);
+  if (folder !== undefined) await manager.selectOption('#f-folder', { label: folder });
   if (type === 'question') {
     await manager.click('input[name="type"][value="question"] + span');
     if (mode === 'input') {
@@ -60,9 +83,21 @@ async function createNote(manager, { text, color, type, mode, options, correct, 
       await manager.locator('#f-options input[type="radio"]').nth(correct).check();
     }
   }
-  if (takeShots && type === 'question' && mode !== 'input') await shot(manager, 'editor.png');
+  if (shotName) {
+    await manager.waitForTimeout(300);
+    await shot(manager, shotName);
+  }
   await manager.click('#editor-save');
   await manager.waitForSelector('#editor', { state: 'hidden' });
+}
+
+async function addFolder(manager, name) {
+  await manager.click('#add-folder');
+  const input = manager.locator('.rename-input');
+  await input.waitFor();
+  await input.fill(name);
+  await input.press('Enter');
+  await manager.waitForSelector(`.nav-item:has-text("${name}")`);
 }
 
 test('ProcrastiNote end to end', { timeout: 120000 }, async () => {
@@ -82,11 +117,29 @@ test('ProcrastiNote end to end', { timeout: 120000 }, async () => {
     assert.ok(isManager(manager));
     await manager.waitForSelector('#empty:not([hidden])');
 
-    // Create three post-its: a reminder and both kinds of question.
-    await createNote(manager, { text: 'Wet van Ohm\nU = R · I', color: 'yellow' });
+    // Folders.
+    await addFolder(manager, 'Strategie');
+    await addFolder(manager, 'Wiskunde');
+    await manager.click('.nav-item[data-group="all"]');
+
+    // A formatted reminder, both kinds of question and an unfiled note.
+    const vpmText = 'VPM =\nsystematisch ontwerpen en managen van waardeproposities\n* afgestemd op klantsegmenten\n* vertaald naar businessmodellen';
+    await createNote(manager, {
+      title: 'Value Proposition Management',
+      text: vpmText,
+      color: 'yellow',
+      folder: 'Strategie',
+      formats: [
+        { start: 0, end: 3, action: '[data-color="pink"]' },
+        { start: 0, end: 3, action: '[data-action="bigger"]' },
+        { start: 6, end: 19, action: '[data-action="bold"]' }
+      ],
+      shotName: 'editor.png'
+    });
     await createNote(manager, {
       text: 'Afgeleide van sin(x)?',
       color: 'pink',
+      folder: 'Wiskunde',
       type: 'question',
       options: ['−cos(x)', 'cos(x)', 'tan(x)'],
       correct: 1
@@ -94,20 +147,75 @@ test('ProcrastiNote end to end', { timeout: 120000 }, async () => {
     await createNote(manager, {
       text: 'Hoeveel is π\nop twee decimalen?',
       color: 'blue',
+      folder: 'Wiskunde',
       type: 'question',
       mode: 'input',
       answers: ['3,14']
     });
     await createNote(manager, { text: 'Mitose: één cel deelt zich in twee genetisch identieke dochtercellen.', color: 'green' });
     await manager.waitForFunction(() => document.querySelectorAll('#board .card').length === 4);
-    await shot(manager, 'manager.png');
 
-    // Everything is stored in the local JSON file.
+    // Everything is stored in the local JSON file, formatting included.
     const stored = JSON.parse(fs.readFileSync(dataFile, 'utf8'));
     assert.equal(stored.notes.length, 4);
-    assert.deepEqual(stored.notes[1].question, { mode: 'choice', options: ['−cos(x)', 'cos(x)', 'tan(x)'], correctIndex: 1 });
-    assert.deepEqual(stored.notes[2].question, { mode: 'input', answers: ['3,14'] });
-    const [reminder, choice, typed] = stored.notes;
+    assert.equal(stored.folders.length, 2);
+    const [strategie, wiskunde] = stored.folders;
+    const [reminder, choice, typed, mitose] = stored.notes;
+    assert.equal(reminder.title, 'Value Proposition Management');
+    assert.equal(reminder.text, vpmText);
+    assert.deepEqual(reminder.content[0], { t: 'VPM', hl: 'pink', s: 1 });
+    assert.deepEqual(reminder.content[2], { t: 'systematisch ', b: true });
+    assert.equal(reminder.folderId, strategie.id);
+    assert.equal(choice.folderId, wiskunde.id);
+    assert.equal(mitose.folderId, null);
+    assert.deepEqual(choice.question, { mode: 'choice', options: ['−cos(x)', 'cos(x)', 'tan(x)'], correctIndex: 1 });
+    assert.deepEqual(typed.question, { mode: 'input', answers: ['3,14'] });
+
+    // Pausing folders and single post-its decides what may pop up.
+    const eligible = () => app.evaluate(() => global.procrastinote.store.eligibleNotes().map((n) => n.text.slice(0, 4)).sort());
+    const switchOf = (group) => manager.locator(`.nav-item[data-group="${group}"] .switch`);
+
+    await switchOf(strategie.id).click();
+    assert.deepEqual(await eligible(), ['Afge', 'Hoev', 'Mito']);
+
+    await manager.locator('.folder-row', { has: manager.locator(`[data-group="${wiskunde.id}"]`) }).locator('.more').click();
+    await manager.click('#folder-menu [data-menu="solo"]');
+    await manager.waitForSelector(`.nav-item[data-group="unfiled"].paused`);
+    assert.deepEqual(await eligible(), ['Afge', 'Hoev']);
+
+    await manager.click(`.nav-item[data-group="${wiskunde.id}"]`);
+    await manager.waitForFunction(() => document.querySelectorAll('#board .card').length === 2);
+    await manager.hover(`.card[data-id="${typed.id}"]`);
+    await manager.click(`.card[data-id="${typed.id}"] .card-tools button:nth-child(2)`);
+    await manager.waitForSelector(`.card[data-id="${typed.id}"].is-paused`);
+    assert.deepEqual(await eligible(), ['Afge']);
+
+    await manager.click('#activate-all');
+    await manager.waitForSelector(`.card[data-id="${typed.id}"]:not(.is-paused)`);
+    await switchOf(strategie.id).click();
+    await switchOf('unfiled').click();
+    await manager.waitForSelector(`.nav-item[data-group="unfiled"]:not(.paused)`);
+    assert.deepEqual(await eligible(), ['Afge', 'Hoev', 'Mito', 'VPM ']);
+
+    // Overview screenshot: one paused note, all folders visible.
+    await manager.click('.nav-item[data-group="all"]');
+    await manager.hover(`.card[data-id="${mitose.id}"]`);
+    await manager.click(`.card[data-id="${mitose.id}"] .card-tools button:nth-child(2)`);
+    await manager.waitForSelector(`.card[data-id="${mitose.id}"].is-paused`);
+    await manager.mouse.move(5, 300);
+    await manager.waitForTimeout(300);
+    await shot(manager, 'manager.png');
+    await manager.hover(`.card[data-id="${mitose.id}"]`);
+    await manager.click(`.card[data-id="${mitose.id}"] .card-tools button:nth-child(2)`);
+    await manager.waitForSelector(`.card[data-id="${mitose.id}"]:not(.is-paused)`);
+
+    // Dragging a post-it onto a folder moves it.
+    await manager.dragAndDrop(`.card[data-id="${mitose.id}"]`, `.nav-item[data-group="${strategie.id}"]`);
+    await manager.waitForFunction((id) => {
+      const badge = document.querySelector(`.card[data-id="${id}"] .paper-badge`);
+      return badge && badge.textContent.includes('Strategie');
+    }, mitose.id);
+    assert.equal(JSON.parse(fs.readFileSync(dataFile, 'utf8')).notes[3].folderId, strategie.id);
 
     // Use a very short interval so the scheduler fires a pop-up by itself.
     await app.evaluate(() => {
@@ -153,12 +261,31 @@ test('ProcrastiNote end to end', { timeout: 120000 }, async () => {
       return page;
     };
 
+    // A long post-it grows into a larger square instead of shrinking the text.
+    const longId = await app.evaluate(() => global.procrastinote.store.saveNote({
+      title: 'Blue Ocean Strategy',
+      content: [{ t: 'Strategie die zich richt op nieuwe markten in plaats van te concurreren in verzadigde markten. '.repeat(5) + '\n* Elimineren\n* Reduceren\n* Verhogen\n* Creëren' }]
+    }).note.id);
+    let page = await show(longId);
+    const longBounds = await app.evaluate(({ BrowserWindow }) =>
+      BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().includes('/postit/')).getBounds());
+    assert.ok(longBounds.width > 400, `long note window is wider (${longBounds.width})`);
+    assert.ok(await page.evaluate(() => parseFloat(getComputedStyle(document.getElementById('text')).fontSize) >= 18));
+    await shot(page, 'popup-long.png', { omitBackground: true });
+    let closed = page.waitForEvent('close');
+    await page.click('text=Begrepen');
+    await closed;
+
     // Reminder: "keep showing" stops the countdown, "got it" closes it.
-    let page = await show(reminder.id);
+    page = await show(reminder.id);
+    assert.equal(await page.locator('.paper-title').textContent(), 'Value Proposition Management');
+    assert.equal(await page.locator('.rt-hl-pink.rt-s1').textContent(), 'VPM');
+    assert.equal(await page.locator('.rt-item').count(), 2);
+    assert.match(await page.locator('#badge').textContent(), /Strategie/);
     await shot(page, 'popup-reminder.png', { omitBackground: true });
     await page.click('text=Langer tonen');
     assert.equal(await page.locator('#timer').isHidden(), true);
-    let closed = page.waitForEvent('close');
+    closed = page.waitForEvent('close');
     await page.click('text=Begrepen');
     await closed;
 
@@ -191,9 +318,9 @@ test('ProcrastiNote end to end', { timeout: 120000 }, async () => {
     await closed;
 
     // Statistics were recorded.
-    const stats = JSON.parse(fs.readFileSync(dataFile, 'utf8')).notes.map((n) => n.stats);
-    assert.deepEqual(stats[1], { shown: stats[1].shown, correct: 1, wrong: 1 });
-    assert.deepEqual(stats[2], { shown: stats[2].shown, correct: 1, wrong: 2 });
+    const statsOf = (id) => JSON.parse(fs.readFileSync(dataFile, 'utf8')).notes.find((n) => n.id === id).stats;
+    assert.deepEqual({ ...statsOf(choice.id), shown: 0 }, { shown: 0, correct: 1, wrong: 1 });
+    assert.deepEqual({ ...statsOf(typed.id), shown: 0 }, { shown: 0, correct: 1, wrong: 2 });
 
     // Settings screen.
     await manager.click('.tab[data-view="settings"]');
@@ -203,10 +330,21 @@ test('ProcrastiNote end to end', { timeout: 120000 }, async () => {
 
     // Deleting a post-it.
     await manager.click('.tab[data-view="notes"]');
+    await manager.click('.nav-item[data-group="all"]');
+    const before = await manager.locator('#board .card').count();
     manager.once('dialog', (d) => d.accept());
     await manager.locator(`.card[data-id="${reminder.id}"] .card-tools .danger`).click({ force: true });
-    await manager.waitForFunction(() => document.querySelectorAll('#board .card').length === 3);
-    assert.equal(JSON.parse(fs.readFileSync(dataFile, 'utf8')).notes.length, 3);
+    await manager.waitForFunction((n) => document.querySelectorAll('#board .card').length === n, before - 1);
+    assert.equal(JSON.parse(fs.readFileSync(dataFile, 'utf8')).notes.length, before - 1);
+
+    // Deleting a folder keeps its post-its.
+    manager.once('dialog', (d) => d.accept());
+    await manager.locator('.folder-row', { has: manager.locator(`[data-group="${wiskunde.id}"]`) }).locator('.more').click();
+    await manager.click('#folder-menu [data-menu="delete"]');
+    await manager.waitForFunction(() => document.querySelectorAll('.folder-list .nav-item').length === 2);
+    const afterFolderDelete = JSON.parse(fs.readFileSync(dataFile, 'utf8'));
+    assert.equal(afterFolderDelete.folders.length, 1);
+    assert.equal(afterFolderDelete.notes.find((n) => n.id === choice.id).folderId, null);
 
     assert.deepEqual(errors, []);
   } finally {

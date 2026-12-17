@@ -17,7 +17,7 @@
     api.close();
     return;
   }
-  const { note, reminderSeconds } = data;
+  const { note, reminderSeconds, maxHeight } = data;
   const t = (key, values = {}) =>
     String(strings[key] || key).replace(/\{(\w+)\}/g, (m, k) => (k in values ? values[k] : m));
 
@@ -89,11 +89,10 @@
 
   // ---------- content ----------
 
-  const rot = (Math.random() * 5 - 2.5).toFixed(2);
-  postitEl.style.setProperty('--rot', `${rot}deg`);
   postitEl.classList.add(`color-${note.color}`);
-  $('badge').textContent = note.type === 'question' ? t('typeQuestion') : t('typeReminder');
-  textEl.textContent = note.text;
+  const typeLabel = note.type === 'question' ? t('typeQuestion') : t('typeReminder');
+  $('badge').textContent = note.folderName ? `${typeLabel} · ${note.folderName}` : typeLabel;
+  window.PostitFace.fill(textEl, note);
 
   function renderReminder() {
     const dismiss = el('button', { className: 'ink-button primary', type: 'button', textContent: t('dismiss') });
@@ -186,13 +185,13 @@
   postitEl.hidden = false;
   await document.fonts.ready;
 
-  // Shrink long texts so the note stays square where possible.
-  for (let size = 26; size >= 17; size -= 1) {
-    textEl.style.fontSize = `${size}px`;
-    if (paper.offsetHeight <= 280) break;
-  }
+  // Square note that grows with the text; very long notes scroll.
+  const { size } = window.PostitFace.fit(postitEl, paper, textEl, { maxHeight: maxHeight - 60 });
+  const rot = ((Math.random() * 5 - 2.5) * (280 / size)).toFixed(2);
+  postitEl.style.setProperty('--rot', `${rot}deg`);
 
-  await api.ready(stage.offsetHeight);
+  const stageSize = () => ({ width: stage.offsetWidth, height: stage.offsetHeight });
+  await api.ready(stageSize());
   play('enter');
 
   if (note.type !== 'question') {
@@ -202,12 +201,12 @@
     timer.firstElementChild.addEventListener('animationend', leave);
   }
 
-  let lastHeight = stage.offsetHeight;
+  let last = stageSize();
   new ResizeObserver(() => {
-    const h = stage.offsetHeight;
-    if (h !== lastHeight) {
-      lastHeight = h;
-      api.resize(h);
+    const next = stageSize();
+    if (next.width !== last.width || next.height !== last.height) {
+      last = next;
+      api.resize(next);
     }
   }).observe(stage);
 

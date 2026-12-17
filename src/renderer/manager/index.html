@@ -23,19 +23,43 @@
   </header>
 
   <main>
-    <section class="view" id="view-notes">
-      <div class="empty" id="empty" hidden>
-        <div class="empty-note postit color-yellow">
-          <div class="paper"><div class="paper-text">a² + b² = c²</div></div>
-          <div class="paper-curl"></div>
-        </div>
-        <h2 data-i18n="emptyTitle"></h2>
-        <p data-i18n="emptyText"></p>
-        <button class="btn primary" id="empty-new" type="button">
-          <span aria-hidden="true">＋</span> <span data-i18n="newNote"></span>
+    <section class="view view-notes" id="view-notes">
+      <aside class="sidebar" id="sidebar">
+        <button class="nav-item" type="button" data-group="all">
+          <span class="nav-name" data-i18n="allNotes"></span>
+          <span class="nav-count" id="count-all"></span>
         </button>
-      </div>
-      <div class="board" id="board"></div>
+        <div class="nav-heading">
+          <span data-i18n="foldersHeading"></span>
+          <button class="icon-btn" id="add-folder" type="button" aria-label="+">＋</button>
+        </div>
+        <div class="folder-list" id="folder-list"></div>
+      </aside>
+
+      <section class="board-area">
+        <div class="board-head" id="board-head">
+          <div>
+            <h1 class="board-title" id="board-title"></h1>
+            <p class="board-sub" id="board-sub"></p>
+          </div>
+          <div class="board-actions">
+            <button class="btn small" id="activate-all" type="button" data-i18n="activateAll"></button>
+            <button class="btn small" id="pause-all" type="button" data-i18n="pauseAll"></button>
+          </div>
+        </div>
+        <div class="empty" id="empty" hidden>
+          <div class="empty-note postit color-yellow">
+            <div class="paper"><div class="paper-text">a² + b² = c²</div></div>
+            <div class="paper-curl"></div>
+          </div>
+          <h2 id="empty-title"></h2>
+          <p id="empty-text"></p>
+          <button class="btn primary" id="empty-new" type="button">
+            <span aria-hidden="true">＋</span> <span data-i18n="newNote"></span>
+          </button>
+        </div>
+        <div class="board" id="board"></div>
+      </section>
     </section>
 
     <section class="view" id="view-settings" hidden>
@@ -83,15 +107,46 @@
           <h2 id="editor-title"></h2>
 
           <label class="field">
-            <span id="text-label" data-i18n="fieldText"></span>
-            <textarea id="f-text" rows="5" maxlength="2000" required></textarea>
-            <small class="muted" data-i18n="fieldTextHint"></small>
+            <span><span data-i18n="fieldTitle"></span> <small class="muted" data-i18n="fieldTitleOptional"></small></span>
+            <input type="text" id="f-title" maxlength="120" autocomplete="off">
           </label>
 
-          <div class="field">
-            <span data-i18n="fieldColor"></span>
-            <div class="swatches" id="f-colors" role="radiogroup"></div>
+          <div class="field field-grow">
+            <span id="text-label" data-i18n="fieldText"></span>
+            <div class="rich">
+              <div class="toolbar" id="toolbar" role="toolbar">
+                <button type="button" class="tool tool-bold" data-action="bold"><b>B</b></button>
+                <span class="tool-sep"></span>
+                <button type="button" class="tool tool-hl" data-action="highlight" data-color="yellow"><span class="dot rt-hl-yellow"></span></button>
+                <button type="button" class="tool tool-hl" data-action="highlight" data-color="green"><span class="dot rt-hl-green"></span></button>
+                <button type="button" class="tool tool-hl" data-action="highlight" data-color="pink"><span class="dot rt-hl-pink"></span></button>
+                <button type="button" class="tool tool-hl" data-action="highlight" data-color="blue"><span class="dot rt-hl-blue"></span></button>
+                <span class="tool-sep"></span>
+                <button type="button" class="tool" data-action="smaller"><span class="a-small">A</span><span class="sign">−</span></button>
+                <button type="button" class="tool" data-action="bigger"><span class="a-big">A</span><span class="sign">+</span></button>
+                <span class="tool-sep"></span>
+                <button type="button" class="tool" data-action="clear"><span class="clear-icon">T<span>×</span></span></button>
+              </div>
+              <div class="rich-text" id="f-text"></div>
+            </div>
+            <small class="muted" data-i18n="fieldTextHint"></small>
           </div>
+
+          <div class="row row-wrap">
+            <div class="field">
+              <span data-i18n="fieldColor"></span>
+              <div class="swatches" id="f-colors" role="radiogroup"></div>
+            </div>
+            <label class="field">
+              <span data-i18n="fieldFolder"></span>
+              <select id="f-folder"></select>
+            </label>
+          </div>
+
+          <label class="switch-row">
+            <input type="checkbox" id="f-active" class="switch">
+            <span data-i18n="fieldActive"></span>
+          </label>
 
           <div class="field">
             <span data-i18n="fieldType"></span>
@@ -127,15 +182,19 @@
           <p class="error" id="editor-error" role="alert"></p>
         </div>
 
-        <aside class="editor-preview">
+        <aside class="editor-preview" id="preview-pane">
           <span class="preview-label" data-i18n="previewLabel"></span>
-          <div class="postit color-yellow" id="preview">
-            <div class="paper">
-              <span class="paper-badge" id="preview-badge"></span>
-              <div class="paper-text" id="preview-text"></div>
-              <div class="preview-extra" id="preview-extra"></div>
+          <div class="preview-frame" id="preview-frame">
+            <div class="preview-scale" id="preview-scale">
+              <div class="postit color-yellow" id="preview">
+                <div class="paper" id="preview-paper">
+                  <span class="paper-badge" id="preview-badge"></span>
+                  <div class="paper-text" id="preview-text"></div>
+                  <div class="preview-extra" id="preview-extra"></div>
+                </div>
+                <div class="paper-curl"></div>
+              </div>
             </div>
-            <div class="paper-curl"></div>
           </div>
         </aside>
       </div>
@@ -149,8 +208,17 @@
     </form>
   </dialog>
 
+  <div class="menu" id="folder-menu" role="menu" hidden>
+    <button type="button" role="menuitem" data-menu="rename" data-i18n="renameFolder"></button>
+    <button type="button" role="menuitem" data-menu="solo" data-i18n="soloFolder"></button>
+    <button type="button" role="menuitem" data-menu="delete" class="danger" data-i18n="deleteFolder"></button>
+  </div>
+
   <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 
+  <script src="../../shared/richtext.js"></script>
+  <script src="../shared/face.js"></script>
+  <script src="rich-editor.js"></script>
   <script src="manager.js"></script>
 </body>
 </html>
