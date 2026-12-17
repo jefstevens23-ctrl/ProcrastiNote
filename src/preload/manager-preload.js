@@ -12,12 +12,18 @@ function subscribe(channel, callback) {
 
 contextBridge.exposeInMainWorld('procrastinote', {
   getStrings: () => ipcRenderer.invoke('app:strings'),
-  listNotes: () => ipcRenderer.invoke('notes:list'),
+  getData: () => ipcRenderer.invoke('data:get'),
   saveNote: (note) => ipcRenderer.invoke('notes:save', note),
   deleteNote: (id) => ipcRenderer.invoke('notes:delete', id),
   showNote: (id) => ipcRenderer.invoke('notes:show', id),
+  setNotesActive: (ids, active) => ipcRenderer.invoke('notes:setActive', ids, active),
+  moveNote: (id, folderId) => ipcRenderer.invoke('notes:move', id, folderId),
+  saveFolder: (folder) => ipcRenderer.invoke('folders:save', folder),
+  deleteFolder: (id) => ipcRenderer.invoke('folders:delete', id),
+  setFolderActive: (id, active) => ipcRenderer.invoke('folders:setActive', id, active),
+  soloFolder: (id) => ipcRenderer.invoke('folders:solo', id),
   getSettings: () => ipcRenderer.invoke('settings:get'),
   saveSettings: (settings) => ipcRenderer.invoke('settings:save', settings),
-  onNotesChanged: (callback) => subscribe('notes:changed', callback),
+  onDataChanged: (callback) => subscribe('data:changed', callback),
   onSettingsChanged: (callback) => subscribe('settings:changed', callback)
 });

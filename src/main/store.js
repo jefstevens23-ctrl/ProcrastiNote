@@ -1,23 +1,28 @@
 'use strict';
 
-// Local JSON storage for post-its and settings.
+// Local JSON storage for post-its, folders and settings.
 // The file lives in the app's user-data folder; nothing leaves the device.
 
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const RichText = require('../shared/richtext');
 
+const VERSION = 2;
 const COLORS = ['yellow', 'pink', 'blue', 'green', 'orange'];
 const TYPES = ['reminder', 'question'];
 const MODES = ['choice', 'input'];
-const MAX_TEXT = 2000;
+const MAX_TITLE = 120;
+const MAX_FOLDER_NAME = 60;
 const MAX_OPTIONS = 6;
+const UNFILED = 'unfiled';
 
 const DEFAULT_SETTINGS = Object.freeze({
   minMinutes: 15,
   maxMinutes: 45,
   reminderSeconds: 30,
-  paused: false
+  paused: false,
+  unfiledActive: true
 });
 
 function clampNumber(value, min, max, fallback) {
@@ -26,8 +31,12 @@ function clampNumber(value, min, max, fallback) {
   return Math.min(max, Math.max(min, n));
 }
 
-function cleanString(value, max = MAX_TEXT) {
+function cleanString(value, max) {
   return typeof value === 'string' ? value.replace(/\r\n?/g, '\n').slice(0, max) : '';
+}
+
+function oneLine(value, max) {
+  return cleanString(value, max * 2).replace(/\s+/g, ' ').trim().slice(0, max);
 }
 
 function sanitizeSettings(input, base = DEFAULT_SETTINGS) {
@@ -41,29 +50,57 @@ function sanitizeSettings(input, base = DEFAULT_SETTINGS) {
     minMinutes,
     maxMinutes,
     reminderSeconds: Math.round(clampNumber(src.reminderSeconds, 5, 600, base.reminderSeconds)),
-    paused: typeof src.paused === 'boolean' ? src.paused : base.paused
+    paused: typeof src.paused === 'boolean' ? src.paused : base.paused,
+    unfiledActive: typeof src.unfiledActive === 'boolean' ? src.unfiledActive : base.unfiledActive
+  };
+}
+
+function sanitizeFolder(input, existing) {
+  const src = input && typeof input === 'object' ? input : {};
+  const name = oneLine(src.name, MAX_FOLDER_NAME);
+  if (!name) return { error: 'errFolderName' };
+  return {
+    folder: {
+      id: existing ? existing.id : (typeof src.id === 'string' && src.id ? src.id : crypto.randomUUID()),
+      name,
+      active: typeof src.active === 'boolean' ? src.active : (existing ? existing.active : true),
+      createdAt: existing ? existing.createdAt : (typeof src.createdAt === 'string' ? src.createdAt : new Date().toISOString())
+    }
   };
 }
 
 /**
- * Validates a note coming from the interface. Returns { note } or { error }.
- * `existing` carries over id, timestamps and statistics when editing.
+ * Validates a note coming from the interface or the data file.
+ * Returns { note } or { error }. `existing` carries over id, timestamps,
+ * statistics and status when editing. `folderIds` lists valid folders.
  */
-function sanitizeNote(input, existing) {
+function sanitizeNote(input, existing, folderIds = null) {
   const src = input && typeof input === 'object' ? input : {};
-  const text = cleanString(src.text).trim();
-  if (!text) return { error: 'errTextRequired' };
+
+  // Formatted content; older data only has plain text.
+  const content = RichText.trimRuns(
+    RichText.sanitizeRuns(Array.isArray(src.content) ? src.content : RichText.runsFromText(cleanString(src.text, RichText.MAX_LENGTH)))
+  );
+  const text = RichText.runsToText(content);
+  if (!text.trim()) return { error: 'errTextRequired' };
+
+  let folderId = src.folderId === undefined && existing ? existing.folderId : src.folderId;
+  if (typeof folderId !== 'string' || !folderId || (folderIds && !folderIds.includes(folderId))) folderId = null;
 
   const now = new Date().toISOString();
   const note = {
     id: existing ? existing.id : crypto.randomUUID(),
+    title: oneLine(src.title, MAX_TITLE),
     text,
+    content,
     color: COLORS.includes(src.color) ? src.color : 'yellow',
     type: TYPES.includes(src.type) ? src.type : 'reminder',
-    createdAt: existing ? existing.createdAt : now,
+    folderId,
+    active: typeof src.active === 'boolean' ? src.active : (existing ? existing.active !== false : true),
+    createdAt: existing && existing.createdAt ? existing.createdAt : now,
     updatedAt: now,
     stats: existing && existing.stats
-      ? { ...existing.stats }
+      ? { shown: existing.stats.shown || 0, correct: existing.stats.correct || 0, wrong: existing.stats.wrong || 0 }
       : { shown: 0, correct: 0, wrong: 0 }
   };
 
@@ -83,7 +120,7 @@ function sanitizeNote(input, existing) {
       if (options.length < 2 || correctIndex < 0) return { error: 'errOptions' };
       note.question = { mode, options, correctIndex };
     } else {
-      const answers = (Array.isArray(q.answers) ? q.answers : cleanString(q.answers).split('\n'))
+      const answers = (Array.isArray(q.answers) ? q.answers : cleanString(q.answers, 2000).split('\n'))
         .map((a) => cleanString(a, 300).trim())
         .filter(Boolean)
         .slice(0, 20);
@@ -96,32 +133,40 @@ function sanitizeNote(input, existing) {
 }
 
 function createStore(filePath) {
-  let data = { version: 1, notes: [], settings: { ...DEFAULT_SETTINGS } };
+  let data = { version: VERSION, notes: [], folders: [], settings: { ...DEFAULT_SETTINGS } };
 
   function load() {
+    let raw;
     try {
-      const parsed = JSON.parse(fs.readFileSync(filePath, 'utf8'));
-      const notes = Array.isArray(parsed.notes) ? parsed.notes : [];
-      data = {
-        version: 1,
-        notes: notes
-          .map((n) => {
-            const result = sanitizeNote(n, n && n.id ? n : null);
-            if (!result.note) return null;
-            // Keep stored timestamps when loading.
-            if (typeof n.updatedAt === 'string') result.note.updatedAt = n.updatedAt;
-            return result.note;
-          })
-          .filter(Boolean),
-        settings: sanitizeSettings(parsed.settings)
-      };
+      raw = fs.readFileSync(filePath, 'utf8');
     } catch (err) {
-      if (err.code !== 'ENOENT') {
-        // Keep a copy of an unreadable file instead of silently overwriting it.
-        try {
-          fs.copyFileSync(filePath, `${filePath}.corrupt-${Date.now()}`);
-        } catch (_) { /* ignore */ }
+      return data; // first run
+    }
+    try {
+      const parsed = JSON.parse(raw);
+      if ((parsed.version || 1) < VERSION) {
+        // Keep a copy of the older file before it is upgraded.
+        const backup = `${filePath.replace(/\.json$/, '')}.v${parsed.version || 1}-backup.json`;
+        if (!fs.existsSync(backup)) fs.writeFileSync(backup, raw, 'utf8');
       }
+      const folders = (Array.isArray(parsed.folders) ? parsed.folders : [])
+        .map((f) => sanitizeFolder(f, f && f.id ? f : null).folder)
+        .filter(Boolean);
+      const folderIds = folders.map((f) => f.id);
+      const notes = (Array.isArray(parsed.notes) ? parsed.notes : [])
+        .map((n) => {
+          const result = sanitizeNote(n, n && n.id ? n : null, folderIds);
+          if (!result.note) return null;
+          if (typeof n.updatedAt === 'string') result.note.updatedAt = n.updatedAt;
+          return result.note;
+        })
+        .filter(Boolean);
+      data = { version: VERSION, notes, folders, settings: sanitizeSettings(parsed.settings) };
+    } catch (err) {
+      // Keep a copy of an unreadable file instead of silently overwriting it.
+      try {
+        fs.copyFileSync(filePath, `${filePath}.corrupt-${Date.now()}`);
+      } catch (_) { /* ignore */ }
     }
     return data;
   }
@@ -133,26 +178,29 @@ function createStore(filePath) {
     fs.renameSync(tmp, filePath);
   }
 
+  const clone = (x) => structuredClone(x);
+  const findNote = (id) => data.notes.find((n) => n.id === id) || null;
+  const findFolder = (id) => data.folders.find((f) => f.id === id) || null;
+
+  // ---------- Notes ----------
+
   function listNotes() {
-    return data.notes.map((n) => structuredClone(n));
+    return data.notes.map(clone);
   }
 
   function getNote(id) {
-    const n = data.notes.find((x) => x.id === id);
-    return n ? structuredClone(n) : null;
+    const n = findNote(id);
+    return n ? clone(n) : null;
   }
 
   function saveNote(input) {
-    const existing = input && input.id ? data.notes.find((n) => n.id === input.id) : null;
-    const result = sanitizeNote(input, existing || null);
+    const existing = input && input.id ? findNote(input.id) : null;
+    const result = sanitizeNote(input, existing, data.folders.map((f) => f.id));
     if (result.error) return result;
-    if (existing) {
-      data.notes[data.notes.indexOf(existing)] = result.note;
-    } else {
-      data.notes.push(result.note);
-    }
+    if (existing) data.notes[data.notes.indexOf(existing)] = result.note;
+    else data.notes.push(result.note);
     persist();
-    return { note: structuredClone(result.note) };
+    return { note: clone(result.note) };
   }
 
   function deleteNote(id) {
@@ -162,12 +210,98 @@ function createStore(filePath) {
     return before !== data.notes.length;
   }
 
+  function setNotesActive(ids, active) {
+    let changed = false;
+    for (const id of [].concat(ids)) {
+      const n = findNote(id);
+      if (n && n.active !== Boolean(active)) {
+        n.active = Boolean(active);
+        changed = true;
+      }
+    }
+    if (changed) persist();
+    return changed;
+  }
+
+  function moveNote(id, folderId) {
+    const n = findNote(id);
+    if (!n) return false;
+    n.folderId = folderId && findFolder(folderId) ? folderId : null;
+    persist();
+    return true;
+  }
+
   function recordStat(id, key) {
-    const n = data.notes.find((x) => x.id === id);
+    const n = findNote(id);
     if (!n || !['shown', 'correct', 'wrong'].includes(key)) return;
     n.stats[key] = (n.stats[key] || 0) + 1;
     persist();
   }
+
+  // ---------- Folders ----------
+
+  function listFolders() {
+    return data.folders.map(clone);
+  }
+
+  function saveFolder(input) {
+    const existing = input && input.id ? findFolder(input.id) : null;
+    const result = sanitizeFolder(input, existing);
+    if (result.error) return result;
+    if (existing) data.folders[data.folders.indexOf(existing)] = result.folder;
+    else data.folders.push(result.folder);
+    persist();
+    return { folder: clone(result.folder) };
+  }
+
+  /** Deletes a folder; its post-its are kept without a folder. */
+  function deleteFolder(id) {
+    if (!findFolder(id)) return false;
+    data.folders = data.folders.filter((f) => f.id !== id);
+    for (const n of data.notes) if (n.folderId === id) n.folderId = null;
+    persist();
+    return true;
+  }
+
+  /** Sets a folder (or the "unfiled" group) active or paused. */
+  function setFolderActive(id, active) {
+    if (id === UNFILED) {
+      data.settings.unfiledActive = Boolean(active);
+    } else {
+      const f = findFolder(id);
+      if (!f) return false;
+      f.active = Boolean(active);
+    }
+    persist();
+    return true;
+  }
+
+  /** Makes only this folder (or only "unfiled") active. */
+  function soloFolder(id) {
+    if (id !== UNFILED && !findFolder(id)) return false;
+    for (const f of data.folders) f.active = f.id === id;
+    data.settings.unfiledActive = id === UNFILED;
+    persist();
+    return true;
+  }
+
+  // ---------- Pop-up eligibility ----------
+
+  function isGroupActive(folderId) {
+    if (!folderId) return data.settings.unfiledActive;
+    const f = findFolder(folderId);
+    return f ? f.active : data.settings.unfiledActive;
+  }
+
+  function isEligible(note) {
+    return Boolean(note && note.active !== false && isGroupActive(note.folderId));
+  }
+
+  function eligibleNotes() {
+    return data.notes.filter(isEligible).map(clone);
+  }
+
+  // ---------- Settings ----------
 
   function getSettings() {
     return { ...data.settings };
@@ -186,7 +320,17 @@ function createStore(filePath) {
     getNote,
     saveNote,
     deleteNote,
+    setNotesActive,
+    moveNote,
     recordStat,
+    listFolders,
+    getFolder: (id) => (findFolder(id) ? clone(findFolder(id)) : null),
+    saveFolder,
+    deleteFolder,
+    setFolderActive,
+    soloFolder,
+    isEligible,
+    eligibleNotes,
     getSettings,
     saveSettings
   };
@@ -195,7 +339,9 @@ function createStore(filePath) {
 module.exports = {
   createStore,
   sanitizeNote,
+  sanitizeFolder,
   sanitizeSettings,
   COLORS,
-  DEFAULT_SETTINGS
+  DEFAULT_SETTINGS,
+  UNFILED
 };
