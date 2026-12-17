@@ -51,6 +51,7 @@
   padding: 32px 24px 30px;
   display: flex;
   flex-direction: column;
+  overflow: hidden;
   color: var(--ink);
   font-family: 'Patrick Hand', 'Chalkboard SE', 'Marker Felt', 'Comic Sans MS', cursive;
   font-size: 22px;
@@ -96,11 +97,61 @@
 }
 
 .paper-text {
-  white-space: pre-wrap;
   overflow-wrap: anywhere;
   word-break: break-word;
-  flex: 0 0 auto;
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
+.paper-text::-webkit-scrollbar { width: 6px; }
+.paper-text::-webkit-scrollbar-thumb { background: rgba(47, 43, 36, 0.25); border-radius: 3px; }
+
+/* Topic: large, with a hand-drawn underline */
+.paper-title {
+  font-size: 1.3em;
+  line-height: 1.1;
+  margin-bottom: 0.4em;
+  padding-bottom: 0.12em;
+  background: linear-gradient(90deg, rgba(47, 43, 36, 0.55), rgba(47, 43, 36, 0.35)) left bottom / 100% 2px no-repeat;
+  border-radius: 0 0 40% 10% / 0 0 3px 2px;
+  white-space: normal;
+}
+
+/* ---------- Formatted text ---------- */
+.rt-line { white-space: pre-wrap; }
+.rt-gap { height: 0.5em; }
+.rt-item {
+  display: flex;
+  gap: 0.35em;
+  padding-left: calc(var(--indent, 0) * 1em);
+  margin: 0.08em 0;
+}
+.rt-marker { flex: 0 0 auto; min-width: 0.6em; color: var(--ink-soft); }
+.rt-bullet {
+  font-family: -apple-system, BlinkMacSystemFont, sans-serif;
+  font-size: 0.9em;
+  color: var(--ink);
+  opacity: 0.75;
+}
+.rt-body { flex: 1 1 auto; min-width: 0; white-space: pre-wrap; }
+.rt-b { font-weight: 700; -webkit-text-stroke: 0.25px currentColor; }
+.rt-hl {
+  --hl: rgba(255, 212, 0, 0.75);
+  background: linear-gradient(176deg, transparent 8%, var(--hl) 10%, var(--hl) 88%, transparent 92%);
+  border-radius: 0.25em 0.1em 0.3em 0.15em;
+  padding: 0 0.08em;
+  margin: 0 -0.04em;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+.rt-hl-yellow { --hl: rgba(255, 208, 0, 0.78); }
+.rt-hl-green { --hl: rgba(70, 215, 95, 0.55); }
+.rt-hl-pink { --hl: rgba(255, 85, 165, 0.45); }
+.rt-hl-blue { --hl: rgba(55, 165, 255, 0.45); }
+.rt-sm { font-size: 0.8em; }
+.rt-s1 { font-size: 1.3em; line-height: 1.15; }
+.rt-s2 { font-size: 1.65em; line-height: 1.1; }
 
 /* Hand-drawn style controls on the paper */
 .paper button,

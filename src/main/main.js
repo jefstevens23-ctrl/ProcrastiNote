@@ -55,13 +55,13 @@ function start() {
     store.recordStat(note.id, 'shown');
     lastShownId = note.id;
     windows.showPostit(note.id);
-    windows.notifyManager('notes:changed');
+    windows.notifyManager('data:changed');
     return true;
   }
 
   function showRandomNote() {
     if (windows.openPostitCount() >= windows.MAX_OPEN_POSTITS) return false;
-    const note = pickNote(store.listNotes(), { excludeIds: windows.openNoteIds(), lastId: lastShownId });
+    const note = pickNote(store.eligibleNotes(), { excludeIds: windows.openNoteIds(), lastId: lastShownId });
     return note ? showNote(note.id) : false;
   }
 
@@ -74,6 +74,12 @@ function start() {
 
   function refreshUi() {
     if (tray) tray.refresh();
+  }
+
+  /** After a change from the menu bar or a pop-up: update every view. */
+  function changed() {
+    refreshUi();
+    if (windows) windows.notifyManager('data:changed');
   }
 
   function settingsPayload() {
@@ -109,7 +115,11 @@ function start() {
     ipcMain.handle('app:strings', () => strings);
 
     // Manager window
-    ipcMain.handle('notes:list', forManager(() => store.listNotes()));
+    ipcMain.handle('data:get', forManager(() => ({
+      notes: store.listNotes(),
+      folders: store.listFolders(),
+      unfiledActive: store.getSettings().unfiledActive
+    })));
     ipcMain.handle('notes:save', forManager((note) => {
       const result = store.saveNote(note);
       if (result.note) {
@@ -125,6 +135,36 @@ function start() {
       return removed;
     }));
     ipcMain.handle('notes:show', forManager((id) => showNote(id)));
+    ipcMain.handle('notes:setActive', forManager((ids, active) => {
+      store.setNotesActive(ids, active);
+      refreshUi();
+      return true;
+    }));
+    ipcMain.handle('notes:move', forManager((id, folderId) => {
+      const moved = store.moveNote(id, folderId);
+      refreshUi();
+      return moved;
+    }));
+    ipcMain.handle('folders:save', forManager((folder) => {
+      const result = store.saveFolder(folder);
+      refreshUi();
+      return result;
+    }));
+    ipcMain.handle('folders:delete', forManager((id) => {
+      const removed = store.deleteFolder(id);
+      refreshUi();
+      return removed;
+    }));
+    ipcMain.handle('folders:setActive', forManager((id, active) => {
+      const ok = store.setFolderActive(id, active);
+      refreshUi();
+      return ok;
+    }));
+    ipcMain.handle('folders:solo', forManager((id) => {
+      const ok = store.soloFolder(id);
+      refreshUi();
+      return ok;
+    }));
     ipcMain.handle('settings:get', forManager(() => settingsPayload()));
     ipcMain.handle('settings:save', forManager((input) => {
       const { openAtLogin, ...rest } = input || {};
@@ -140,21 +180,33 @@ function start() {
     ipcMain.handle('postit:get', forPostit((entry) => {
       const note = store.getNote(entry.noteId);
       if (!note) return null;
-      const view = { id: note.id, text: note.text, color: note.color, type: note.type };
+      const folder = note.folderId ? store.getFolder(note.folderId) : null;
+      const view = {
+        id: note.id,
+        title: note.title,
+        content: note.content,
+        color: note.color,
+        type: note.type,
+        folderName: folder ? folder.name : ''
+      };
       if (note.type === 'question') {
         view.question = { mode: note.question.mode };
         if (note.question.mode === 'choice') view.question.options = note.question.options;
       }
-      return { note: view, reminderSeconds: store.getSettings().reminderSeconds };
+      return {
+        note: view,
+        reminderSeconds: store.getSettings().reminderSeconds,
+        maxHeight: windows.maxPostitHeight()
+      };
     }));
-    ipcMain.handle('postit:ready', forPostit((entry, sender, height) => windows.placeAndShow(sender, height)));
-    ipcMain.handle('postit:resize', forPostit((entry, sender, height) => windows.resizePostit(sender, height)));
+    ipcMain.handle('postit:ready', forPostit((entry, sender, size) => windows.placeAndShow(sender, size)));
+    ipcMain.handle('postit:resize', forPostit((entry, sender, size) => windows.resizePostit(sender, size)));
     ipcMain.handle('postit:answer', forPostit((entry, sender, value) => {
       const note = store.getNote(entry.noteId);
       if (!note) return { correct: false };
       const correct = checkAnswer(note, value);
       store.recordStat(note.id, correct ? 'correct' : 'wrong');
-      windows.notifyManager('notes:changed');
+      windows.notifyManager('data:changed');
       return { correct };
     }));
     ipcMain.handle('postit:reveal', forPostit((entry) => correctAnswerText(store.getNote(entry.noteId))));
@@ -193,6 +245,9 @@ function start() {
         nextAt: scheduler.getNextAt(),
         paused: store.getSettings().paused,
         noteCount: store.listNotes().length,
+        eligibleCount: store.eligibleNotes().length,
+        folders: store.listFolders(),
+        unfiledActive: store.getSettings().unfiledActive,
         openAtLogin: getOpenAtLogin(),
         locale
       }),
@@ -203,6 +258,10 @@ function start() {
           store.saveSettings({ paused });
           scheduler.reschedule();
           windows.notifyManager('settings:changed');
+        },
+        setFolderActive: (id, active) => {
+          store.setFolderActive(id, active);
+          changed();
         },
         setOpenAtLogin: (enabled) => {
           setOpenAtLogin(enabled);

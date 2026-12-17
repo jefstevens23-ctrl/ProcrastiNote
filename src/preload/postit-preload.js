@@ -7,8 +7,8 @@ const { contextBridge, ipcRenderer } = require('electron');
 contextBridge.exposeInMainWorld('postit', {
   getStrings: () => ipcRenderer.invoke('app:strings'),
   load: () => ipcRenderer.invoke('postit:get'),
-  ready: (height) => ipcRenderer.invoke('postit:ready', height),
-  resize: (height) => ipcRenderer.invoke('postit:resize', height),
+  ready: (size) => ipcRenderer.invoke('postit:ready', size),
+  resize: (size) => ipcRenderer.invoke('postit:resize', size),
   answer: (value) => ipcRenderer.invoke('postit:answer', value),
   reveal: () => ipcRenderer.invoke('postit:reveal'),
   close: () => ipcRenderer.invoke('postit:close'),

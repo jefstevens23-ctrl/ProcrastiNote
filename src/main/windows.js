@@ -9,9 +9,9 @@ const { randomPosition, clampToArea } = require('./placement');
 const RENDERER_DIR = path.join(__dirname, '..', 'renderer');
 const PRELOAD_DIR = path.join(__dirname, '..', 'preload');
 
-const POSTIT_WIDTH = 340;
-const POSTIT_MIN_HEIGHT = 340;
-const POSTIT_MAX_HEIGHT = 600;
+// Pop-up window sizes; the note itself grows with its content.
+const POSTIT_MIN_SIZE = 340;
+const POSTIT_MAX_WIDTH = 640;
 const MAX_OPEN_POSTITS = 3;
 
 const secureWebPreferences = (preload) => ({
@@ -42,9 +42,11 @@ function createWindowManager() {
       app.focus({ steal: true });
       return managerWin;
     }
+    // Open large: most of the screen, so long notes are comfortable to edit.
+    const area = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea;
     managerWin = new BrowserWindow({
-      width: 1060,
-      height: 740,
+      width: Math.max(1060, Math.round(area.width * 0.86)),
+      height: Math.max(740, Math.round(area.height * 0.9)),
       minWidth: 780,
       minHeight: 560,
       show: false,
@@ -98,8 +100,8 @@ function createWindowManager() {
     }
 
     const win = new BrowserWindow({
-      width: POSTIT_WIDTH,
-      height: POSTIT_MIN_HEIGHT,
+      width: POSTIT_MIN_SIZE,
+      height: POSTIT_MIN_SIZE,
       show: false,
       frame: false,
       transparent: true,
@@ -134,34 +136,44 @@ function createWindowManager() {
     return screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea;
   }
 
-  function clampHeight(height) {
-    const h = Math.ceil(Number(height) || POSTIT_MIN_HEIGHT);
-    return Math.min(POSTIT_MAX_HEIGHT, Math.max(POSTIT_MIN_HEIGHT, h));
+  /** Tallest pop-up window that fits on the current screen. */
+  function maxPostitHeight() {
+    return Math.max(POSTIT_MIN_SIZE, currentWorkArea().height - 40);
+  }
+
+  function clampSize(size, area) {
+    const src = size && typeof size === 'object' ? size : { height: size };
+    const width = Math.ceil(Number(src.width) || POSTIT_MIN_SIZE);
+    const height = Math.ceil(Number(src.height) || POSTIT_MIN_SIZE);
+    return {
+      width: Math.min(POSTIT_MAX_WIDTH, area.width - 20, Math.max(POSTIT_MIN_SIZE, width)),
+      height: Math.min(area.height - 20, Math.max(POSTIT_MIN_SIZE, height))
+    };
   }
 
   /** First layout from the renderer: place at a random spot and show. */
-  function placeAndShow(sender, height) {
+  function placeAndShow(sender, requested) {
     const entry = postitForSender(sender);
     if (!entry) return;
-    const size = { width: POSTIT_WIDTH, height: clampHeight(height) };
+    const area = currentWorkArea();
+    const size = clampSize(requested, area);
     if (!entry.placed) {
       const others = [...postits.values()]
         .filter((p) => p !== entry && p.placed && !p.win.isDestroyed())
         .map((p) => p.win.getBounds());
-      const pos = randomPosition(currentWorkArea(), size, others);
+      const pos = randomPosition(area, size, others);
       entry.win.setBounds({ ...pos, ...size });
       entry.placed = true;
     }
     entry.win.showInactive();
   }
 
-  function resizePostit(sender, height) {
+  function resizePostit(sender, requested) {
     const entry = postitForSender(sender);
     if (!entry || entry.win.isDestroyed()) return;
     const bounds = entry.win.getBounds();
-    const next = { ...bounds, height: clampHeight(height) };
     const area = screen.getDisplayMatching(bounds).workArea;
-    entry.win.setBounds(clampToArea(next, area));
+    entry.win.setBounds(clampToArea({ ...bounds, ...clampSize(requested, area) }, area));
   }
 
   function closePostit(sender) {
@@ -185,6 +197,7 @@ function createWindowManager() {
     resizePostit,
     closePostit,
     closePostitsForNote,
+    maxPostitHeight,
     openPostitCount,
     openNoteIds,
     MAX_OPEN_POSTITS
