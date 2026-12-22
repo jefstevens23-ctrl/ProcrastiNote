@@ -15,7 +15,7 @@ test('older data files are upgraded and backed up', () => {
   const file = tempFile();
   const old = {
     version: 1,
-    notes: [{ id: 'n1', text: 'Oude post-it', color: 'pink', type: 'reminder', createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-02T00:00:00.000Z', stats: { shown: 3, correct: 0, wrong: 0 } }],
+    notes: [{ id: 'n1', text: 'Oude kaart', color: 'pink', type: 'reminder', createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-02T00:00:00.000Z', stats: { shown: 3, correct: 0, wrong: 0 } }],
     settings: { minMinutes: 10, maxMinutes: 20, reminderSeconds: 30, paused: false }
   };
   fs.writeFileSync(file, JSON.stringify(old));
@@ -24,7 +24,7 @@ test('older data files are upgraded and backed up', () => {
   const [note] = store.listNotes();
   assert.equal(note.id, 'n1');
   assert.equal(note.title, '');
-  assert.deepEqual(note.content, [{ t: 'Oude post-it' }]);
+  assert.deepEqual(note.content, [{ t: 'Oude kaart' }]);
   assert.equal(note.active, true);
   assert.equal(note.folderId, null);
   assert.equal(note.stats.shown, 3);
@@ -97,7 +97,7 @@ test('only active notes in active folders are eligible for pop-ups', () => {
   assert.equal(store.getNote(b.id).folderId, other.id);
 });
 
-test('subfolders organise post-its but pop-ups follow the top-level folder', () => {
+test('subfolders organise cards but pop-ups follow the top-level folder', () => {
   const file = tempFile();
   const store = createStore(file);
   store.load();
@@ -131,7 +131,7 @@ test('subfolders organise post-its but pop-ups follow the top-level folder', () 
   assert.equal(reloaded.getNote(note.id).folderId, hc1.id);
 });
 
-test('deleting folders with subfolders never deletes post-its', () => {
+test('deleting folders with subfolders never deletes cards', () => {
   const store = createStore(tempFile());
   store.load();
   const vpm = store.saveFolder({ name: 'VPM' }).folder;

@@ -1,6 +1,6 @@
 'use strict';
 
-// Answer checking for question post-its.
+// Answer checking for question cards.
 
 /**
  * Normalises a typed answer so that harmless differences do not count as
@@ -19,7 +19,7 @@ function normalizeAnswer(value) {
 }
 
 /**
- * Checks an answer against a question note.
+ * Checks an answer against a question card.
  * For multiple choice `value` is the chosen option index;
  * for typed answers it is the typed text.
  */

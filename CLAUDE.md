@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-ProcrastiNote is a macOS menu bar app (Electron) that pops up study post-its at random moments while you work.
+ProcrastiNote is a macOS menu bar app (Electron) that brings knowledge cards back at random moments while you work.
 
 ## Working rules
 

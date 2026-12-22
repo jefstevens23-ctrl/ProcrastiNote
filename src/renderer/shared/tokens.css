@@ -1,0 +1,105 @@
+/*
+ * Design tokens: the single source for colour, type, spacing and motion.
+ *
+ * Every colour is written once as light-dark(Soft Indigo, Warm Graphite).
+ * The active theme follows prefers-color-scheme, which the main process sets
+ * through nativeTheme (Light, Dark or System). Text and status colours are
+ * checked for contrast in tests/unit/tokens.test.js.
+ */
+:root {
+  color-scheme: light dark;
+
+  /* Surfaces */
+  --bg: light-dark(#f5f6f9, #18181b);
+  --sidebar: light-dark(#eceef3, #1d1d20);
+  --surface: light-dark(#ffffff, #232327);
+  --surface-raised: light-dark(#ffffff, #2a2a2f);
+  --surface-sunken: light-dark(#eef0f4, #1c1c1f);
+  --control: light-dark(#ffffff, #303036);
+  --hover: light-dark(rgba(36, 38, 60, 0.055), rgba(255, 255, 255, 0.06));
+  --pressed: light-dark(rgba(36, 38, 60, 0.1), rgba(255, 255, 255, 0.1));
+  --border: light-dark(rgba(36, 38, 60, 0.11), rgba(255, 255, 255, 0.09));
+  --border-strong: light-dark(rgba(36, 38, 60, 0.2), rgba(255, 255, 255, 0.18));
+  --scrim: light-dark(rgba(30, 31, 45, 0.28), rgba(0, 0, 0, 0.5));
+
+  /* Text */
+  --text: light-dark(#242427, #f2efe9);
+  --text-secondary: light-dark(#565863, #b9b6b0);
+  --text-tertiary: light-dark(#60626d, #a19e98);
+
+  /* Brand and accent. The two brand colours swap roles between themes. */
+  --accent: light-dark(#6569ad, #f0bc65);
+  --accent-hover: light-dark(#575b9c, #f5ca82);
+  --accent-text: light-dark(#575b9e, #f0bc65);
+  --on-accent: light-dark(#ffffff, #2a1e08);
+  --accent-soft: light-dark(rgba(101, 105, 173, 0.12), rgba(240, 188, 101, 0.14));
+  --accent-ring: light-dark(rgba(101, 105, 173, 0.45), rgba(240, 188, 101, 0.5));
+  --brand-spark: light-dark(#e0a33c, #a3a7e0);
+
+  /* Status */
+  --success: light-dark(#2a7449, #82cb9f);
+  --success-soft: light-dark(#e6f3eb, #22382c);
+  --danger: light-dark(#b03636, #f2958b);
+  --danger-soft: light-dark(#fbeceb, #40272a);
+
+  /* Card labels */
+  --label-yellow: light-dark(#d6a01e, #e8bd55);
+  --label-pink: light-dark(#cf5f8b, #e58fb0);
+  --label-blue: light-dark(#4a83c9, #86b2e8);
+  --label-green: light-dark(#469a68, #84c79d);
+  --label-orange: light-dark(#d8783a, #eba172);
+
+  /* Highlighter colours inside card text */
+  --mark-yellow: light-dark(#fbe8a2, #5a4a1f);
+  --mark-green: light-dark(#cdebd5, #2a4e39);
+  --mark-pink: light-dark(#fad5e1, #5d3446);
+  --mark-blue: light-dark(#d0e2f8, #2c4667);
+
+  /* Type */
+  --font: -apple-system, BlinkMacSystemFont, 'SF Pro Text', system-ui, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, monospace;
+  --text-xs: 11px;
+  --text-sm: 12px;
+  --text-md: 13px;
+  --text-lg: 15px;
+  --text-xl: 17px;
+  --text-2xl: 22px;
+
+  /* Spacing */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+
+  /* Shape and depth */
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-xl: 14px;
+  --shadow-card: 0 1px 2px light-dark(rgba(30, 32, 60, 0.05), rgba(0, 0, 0, 0.22));
+  --shadow-float: 0 1px 3px light-dark(rgba(30, 32, 60, 0.1), rgba(0, 0, 0, 0.35)), 0 10px 28px light-dark(rgba(30, 32, 60, 0.17), rgba(0, 0, 0, 0.45));
+
+  /* Motion */
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --fast: 120ms;
+  --medium: 220ms;
+}
+
+@media (prefers-contrast: more) {
+  :root {
+    --border: light-dark(rgba(36, 38, 60, 0.4), rgba(255, 255, 255, 0.4));
+    --text-secondary: light-dark(#3b3c45, #dedbd4);
+    --text-tertiary: light-dark(#4a4b55, #cbc8c1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --fast: 0ms;
+    --medium: 0ms;
+  }
+}

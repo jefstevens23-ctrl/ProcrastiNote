@@ -9,11 +9,11 @@ const { format } = require('../shared/i18n');
 const ICON_PATH = path.join(__dirname, '..', '..', 'assets', 'trayTemplate.png');
 
 function formatTime(timestamp, locale) {
-  return new Date(timestamp).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' });
+  return new Date(timestamp).toLocaleTimeString(locale, { hour: 'numeric', minute: '2-digit' });
 }
 
 /**
- * `state()` returns { nextAt, paused, noteCount, eligibleCount, folders,
+ * `state()` returns { nextAt, paused, cardCount, eligibleCount, folders,
  *   unfiledActive, openAtLogin, locale }.
  * `actions` holds the callbacks for the menu items.
  */
@@ -24,51 +24,56 @@ function createTray({ strings, state, actions }) {
   tray.setToolTip(strings.appName);
 
   function statusLabel(s) {
-    if (s.noteCount === 0) return strings.trayNextEmpty;
-    if (s.paused) return strings.trayNextPaused;
-    if (s.eligibleCount === 0) return strings.trayNextNoneActive;
-    if (s.nextAt) return format(strings.trayNext, { time: formatTime(s.nextAt, s.locale) });
+    if (s.cardCount === 0) return strings.statusEmpty;
+    if (s.paused) return strings.statusPaused;
+    if (s.eligibleCount === 0) return strings.statusNoneActive;
+    if (s.nextAt) return format(strings.statusNext, { time: formatTime(s.nextAt, s.locale) });
     return strings.appName;
   }
 
-  function refresh() {
-    const s = state();
-    const menu = Menu.buildFromTemplate([
+  function folderItems(s) {
+    if (!s.folders.length) return [];
+    const item = (id, label, checked) => ({
+      label,
+      type: 'checkbox',
+      checked,
+      click: (entry) => actions.setFolderActive(id, entry.checked)
+    });
+    return [{
+      label: strings.trayFolders,
+      submenu: [
+        ...s.folders.map((f) => item(f.id, f.name, f.active)),
+        { type: 'separator' },
+        item('unfiled', strings.noFolder, s.unfiledActive)
+      ]
+    }];
+  }
+
+  function template(s) {
+    return [
       { label: statusLabel(s), enabled: false },
       { type: 'separator' },
-      { label: strings.trayManage, click: actions.openManager },
-      { label: strings.trayShowNow, enabled: s.eligibleCount > 0, click: actions.showNow },
-      { label: strings.trayPause, type: 'checkbox', checked: s.paused, click: (item) => actions.setPaused(item.checked) },
-      ...(s.folders.length
-        ? [{
-            label: strings.trayFolders,
-            submenu: [
-              ...s.folders.map((f) => ({
-                label: f.name,
-                type: 'checkbox',
-                checked: f.active,
-                click: (item) => actions.setFolderActive(f.id, item.checked)
-              })),
-              { type: 'separator' },
-              {
-                label: strings.noFolder,
-                type: 'checkbox',
-                checked: s.unfiledActive,
-                click: (item) => actions.setFolderActive('unfiled', item.checked)
-              }
-            ]
-          }]
-        : []),
+      { label: strings.trayRecall, enabled: s.eligibleCount > 0, click: () => actions.recallNow() },
+      { label: strings.trayPause, type: 'checkbox', checked: s.paused, click: (item) => actions.saveSettings({ paused: item.checked }) },
+      ...folderItems(s),
       { type: 'separator' },
-      { label: strings.trayLogin, type: 'checkbox', checked: s.openAtLogin, click: (item) => actions.setOpenAtLogin(item.checked) },
+      { label: strings.trayOpen, click: () => actions.openLibrary() },
+      { label: strings.trayNewCard, click: () => actions.openLibrary('new') },
+      { label: strings.traySettings, click: () => actions.openLibrary('settings') },
       { type: 'separator' },
-      { label: strings.trayQuit, accelerator: 'Command+Q', click: actions.quit }
-    ]);
+      { label: strings.settingsLogin, type: 'checkbox', checked: s.openAtLogin, click: (item) => actions.saveSettings({ openAtLogin: item.checked }) },
+      { label: strings.trayQuit, accelerator: 'Command+Q', click: () => actions.quit() }
+    ];
+  }
+
+  let menu;
+  function refresh() {
+    menu = Menu.buildFromTemplate(template(state()));
     tray.setContextMenu(menu);
   }
 
   refresh();
-  return { tray, refresh };
+  return { tray, refresh, getMenu: () => menu };
 }
 
 module.exports = { createTray };

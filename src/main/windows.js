@@ -1,18 +1,23 @@
 'use strict';
 
-// Window management: the manager window and the floating post-it pop-ups.
+// Window management: the library window and the floating recall pop-ups.
 
 const path = require('path');
-const { BrowserWindow, screen, app } = require('electron');
-const { randomPosition, clampToArea } = require('./placement');
+const { BrowserWindow, screen, app, nativeTheme } = require('electron');
+const { randomPosition, clampToArea, libraryBounds } = require('./placement');
+const { readWindowState, writeWindowState } = require('./window-state');
 
 const RENDERER_DIR = path.join(__dirname, '..', 'renderer');
 const PRELOAD_DIR = path.join(__dirname, '..', 'preload');
 
-// Pop-up window sizes; the note itself grows with its content.
-const POSTIT_MIN_SIZE = 340;
-const POSTIT_MAX_WIDTH = 640;
-const MAX_OPEN_POSTITS = 3;
+const LIBRARY_MINIMUM = { width: 780, height: 560 };
+// Matches --bg in renderer/shared/tokens.css, to avoid a flash while loading.
+const LIBRARY_BACKGROUND = { light: '#f5f6f9', dark: '#18181b' };
+
+// Pop-up window sizes, including the transparent margin for the shadow.
+const POPUP_MINIMUM = { width: 340, height: 140 };
+const POPUP_MAX_WIDTH = 640;
+const MAX_OPEN_POPUPS = 3;
 
 const secureWebPreferences = (preload) => ({
   preload: path.join(PRELOAD_DIR, preload),
@@ -27,81 +32,104 @@ function blockNavigation(win) {
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
 }
 
-function createWindowManager() {
-  let managerWin = null;
-  /** webContents id -> { win, noteId } */
-  const postits = new Map();
+/** `quiet` keeps windows from taking focus, for automated tests. */
+function createWindowManager({ statePath, quiet = false }) {
+  let library = null;
+  let libraryReady = false;
+  /** webContents id -> { win, cardId, placed } */
+  const popups = new Map();
 
-  // ---------- Manager window ----------
+  // ---------- Library window ----------
 
-  function openManager() {
-    if (managerWin && !managerWin.isDestroyed()) {
-      if (managerWin.isMinimized()) managerWin.restore();
-      managerWin.show();
-      managerWin.focus();
-      app.focus({ steal: true });
-      return managerWin;
+  function currentWorkArea() {
+    return screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea;
+  }
+
+  function libraryBackground() {
+    return nativeTheme.shouldUseDarkColors ? LIBRARY_BACKGROUND.dark : LIBRARY_BACKGROUND.light;
+  }
+
+  function revealLibrary() {
+    if (quiet) {
+      library.showInactive();
+      return;
     }
-    // Open large: most of the screen, so long notes are comfortable to edit.
-    const area = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea;
-    managerWin = new BrowserWindow({
-      width: Math.max(1060, Math.round(area.width * 0.86)),
-      height: Math.max(740, Math.round(area.height * 0.9)),
-      minWidth: 780,
-      minHeight: 560,
+    library.show();
+    app.focus({ steal: true });
+  }
+
+  /** Opens the library; `route` can be 'new' (card editor) or 'settings'. */
+  function openLibrary(route = '') {
+    if (library && !library.isDestroyed()) {
+      if (library.isMinimized()) library.restore();
+      if (libraryReady) revealLibrary();
+      if (route) {
+        const navigate = () => notifyLibrary('navigate', route);
+        if (libraryReady) navigate();
+        else library.webContents.once('did-finish-load', navigate);
+      }
+      return library;
+    }
+    libraryReady = false;
+    library = new BrowserWindow({
+      ...libraryBounds(
+        readWindowState(statePath),
+        screen.getAllDisplays().map((display) => display.workArea),
+        currentWorkArea(),
+        LIBRARY_MINIMUM
+      ),
+      minWidth: LIBRARY_MINIMUM.width,
+      minHeight: LIBRARY_MINIMUM.height,
       show: false,
       title: 'ProcrastiNote',
       titleBarStyle: 'hiddenInset',
-      backgroundColor: '#f6f1e7',
-      webPreferences: secureWebPreferences('manager-preload.js')
+      trafficLightPosition: { x: 18, y: 19 },
+      backgroundColor: libraryBackground(),
+      webPreferences: secureWebPreferences('library-preload.js')
     });
-    blockNavigation(managerWin);
-    managerWin.loadFile(path.join(RENDERER_DIR, 'manager', 'index.html'));
-    managerWin.once('ready-to-show', () => {
-      managerWin.show();
-      app.focus({ steal: true });
+    blockNavigation(library);
+    library.loadFile(path.join(RENDERER_DIR, 'library', 'index.html'), route ? { hash: route } : undefined);
+    library.once('ready-to-show', () => {
+      libraryReady = true;
+      revealLibrary();
     });
-    managerWin.on('closed', () => {
-      managerWin = null;
+    // An unsaved card keeps the window open: show the question it asks.
+    library.webContents.on('will-prevent-unload', () => revealLibrary());
+    library.on('close', () => writeWindowState(statePath, library.getNormalBounds()));
+    library.on('closed', () => {
+      library = null;
     });
-    return managerWin;
+    return library;
   }
 
-  function isManagerSender(sender) {
-    return Boolean(managerWin && !managerWin.isDestroyed() && managerWin.webContents === sender);
+  function isLibrarySender(sender) {
+    return Boolean(library && !library.isDestroyed() && library.webContents === sender);
   }
 
-  function notifyManager(channel, payload) {
-    if (managerWin && !managerWin.isDestroyed()) {
-      managerWin.webContents.send(channel, payload);
-    }
+  function notifyLibrary(channel, payload) {
+    if (library && !library.isDestroyed()) library.webContents.send(channel, payload);
   }
 
-  // ---------- Post-it pop-ups ----------
+  nativeTheme.on('updated', () => {
+    if (library && !library.isDestroyed()) library.setBackgroundColor(libraryBackground());
+  });
 
-  function openPostitCount() {
-    return postits.size;
+  // ---------- Recall pop-ups ----------
+
+  function findPopupByCard(cardId) {
+    return [...popups.values()].find((p) => p.cardId === cardId) || null;
   }
 
-  function openNoteIds() {
-    return [...postits.values()].map((p) => p.noteId);
-  }
-
-  function findPostitByNote(noteId) {
-    return [...postits.values()].find((p) => p.noteId === noteId) || null;
-  }
-
-  function showPostit(noteId) {
-    const existing = findPostitByNote(noteId);
+  function showPopup(cardId) {
+    const existing = findPopupByCard(cardId);
     if (existing) {
       existing.win.showInactive();
-      existing.win.webContents.send('postit:attention');
+      existing.win.webContents.send('popup:attention');
       return existing.win;
     }
 
     const win = new BrowserWindow({
-      width: POSTIT_MIN_SIZE,
-      height: POSTIT_MIN_SIZE,
+      ...POPUP_MINIMUM,
       show: false,
       frame: false,
       transparent: true,
@@ -113,94 +141,87 @@ function createWindowManager() {
       skipTaskbar: true,
       alwaysOnTop: true,
       roundedCorners: false,
+      // The pop-up appears without taking focus; the first click should
+      // press a button right away instead of only activating the window.
+      acceptFirstMouse: true,
       backgroundColor: '#00000000',
       title: 'ProcrastiNote',
-      webPreferences: secureWebPreferences('postit-preload.js')
+      webPreferences: secureWebPreferences('popup-preload.js')
     });
     win.setAlwaysOnTop(true, 'floating');
     win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true });
     blockNavigation(win);
 
     const id = win.webContents.id;
-    postits.set(id, { win, noteId, placed: false });
-    win.on('closed', () => postits.delete(id));
-    win.loadFile(path.join(RENDERER_DIR, 'postit', 'index.html'));
+    popups.set(id, { win, cardId, placed: false });
+    win.on('closed', () => popups.delete(id));
+    win.loadFile(path.join(RENDERER_DIR, 'popup', 'index.html'));
     return win;
   }
 
-  function postitForSender(sender) {
-    return postits.get(sender.id) || null;
-  }
-
-  function currentWorkArea() {
-    return screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea;
-  }
-
-  /** Tallest pop-up window that fits on the current screen. */
-  function maxPostitHeight() {
-    return Math.max(POSTIT_MIN_SIZE, currentWorkArea().height - 40);
+  function popupForSender(sender) {
+    return popups.get(sender.id) || null;
   }
 
   function clampSize(size, area) {
-    const src = size && typeof size === 'object' ? size : { height: size };
-    const width = Math.ceil(Number(src.width) || POSTIT_MIN_SIZE);
-    const height = Math.ceil(Number(src.height) || POSTIT_MIN_SIZE);
+    const width = Math.ceil(Number(size && size.width) || POPUP_MINIMUM.width);
+    const height = Math.ceil(Number(size && size.height) || POPUP_MINIMUM.height);
     return {
-      width: Math.min(POSTIT_MAX_WIDTH, area.width - 20, Math.max(POSTIT_MIN_SIZE, width)),
-      height: Math.min(area.height - 20, Math.max(POSTIT_MIN_SIZE, height))
+      width: Math.min(POPUP_MAX_WIDTH, area.width - 20, Math.max(POPUP_MINIMUM.width, width)),
+      height: Math.min(area.height - 20, Math.max(POPUP_MINIMUM.height, height))
     };
   }
 
   /** First layout from the renderer: place at a random spot and show. */
   function placeAndShow(sender, requested) {
-    const entry = postitForSender(sender);
+    const entry = popupForSender(sender);
     if (!entry) return;
     const area = currentWorkArea();
     const size = clampSize(requested, area);
     if (!entry.placed) {
-      const others = [...postits.values()]
+      const others = [...popups.values()]
         .filter((p) => p !== entry && p.placed && !p.win.isDestroyed())
         .map((p) => p.win.getBounds());
-      const pos = randomPosition(area, size, others);
-      entry.win.setBounds({ ...pos, ...size });
+      entry.win.setBounds({ ...randomPosition(area, size, others), ...size });
       entry.placed = true;
     }
     entry.win.showInactive();
   }
 
-  function resizePostit(sender, requested) {
-    const entry = postitForSender(sender);
+  function resizePopup(sender, requested) {
+    const entry = popupForSender(sender);
     if (!entry || entry.win.isDestroyed()) return;
     const bounds = entry.win.getBounds();
     const area = screen.getDisplayMatching(bounds).workArea;
     entry.win.setBounds(clampToArea({ ...bounds, ...clampSize(requested, area) }, area));
   }
 
-  function closePostit(sender) {
-    const entry = postitForSender(sender);
+  function closePopup(sender) {
+    const entry = popupForSender(sender);
     if (entry && !entry.win.isDestroyed()) entry.win.close();
   }
 
-  function closePostitsForNote(noteId) {
-    for (const entry of postits.values()) {
-      if (entry.noteId === noteId && !entry.win.isDestroyed()) entry.win.close();
+  function closePopupsForCard(cardId) {
+    for (const entry of [...popups.values()]) {
+      if (entry.cardId === cardId && !entry.win.isDestroyed()) entry.win.close();
     }
   }
 
   return {
-    openManager,
-    isManagerSender,
-    notifyManager,
-    showPostit,
-    postitForSender,
+    openLibrary,
+    isLibrarySender,
+    notifyLibrary,
+    showPopup,
+    popupForSender,
     placeAndShow,
-    resizePostit,
-    closePostit,
-    closePostitsForNote,
-    maxPostitHeight,
-    openPostitCount,
-    openNoteIds,
-    MAX_OPEN_POSTITS
+    resizePopup,
+    closePopup,
+    closePopupsForCard,
+    /** Height available to a pop-up on the current screen. */
+    availablePopupHeight: () => currentWorkArea().height - 40,
+    openPopupCount: () => popups.size,
+    openCardIds: () => [...popups.values()].map((p) => p.cardId),
+    MAX_OPEN_POPUPS
   };
 }
 

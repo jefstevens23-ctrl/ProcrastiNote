@@ -10,8 +10,8 @@ function randomDelayMs(settings, random = Math.random) {
 }
 
 /**
- * Picks a random note, skipping notes that are on screen already and, when
- * there is a choice, the note that was shown last.
+ * Picks a random card, skipping cards that are on screen already and, when
+ * there is a choice, the card that was shown last.
  */
 function pickNote(notes, { excludeIds = [], lastId = null, random = Math.random } = {}) {
   let candidates = notes.filter((n) => !excludeIds.includes(n.id));
