@@ -60,37 +60,19 @@ function encodePng(width, height, rgba) {
 
 // ---------- Geometry helpers (coordinates in a 0..1 square) ----------
 
-function inPolygon(x, y, poly) {
-  let inside = false;
-  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
-    const [xi, yi] = poly[i];
-    const [xj, yj] = poly[j];
-    if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside;
-  }
-  return inside;
+/** Signed distance to a rounded rectangle; negative inside. */
+function roundedRect(x, y, [x0, y0, x1, y1], r) {
+  const qx = Math.abs(x - (x0 + x1) / 2) - (x1 - x0) / 2 + r;
+  const qy = Math.abs(y - (y0 + y1) / 2) - (y1 - y0) / 2 + r;
+  return Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0) - r;
 }
 
-function distToSegment(x, y, [ax, ay], [bx, by]) {
-  const dx = bx - ax;
-  const dy = by - ay;
-  const t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy)));
-  return Math.hypot(x - (ax + t * dx), y - (ay + t * dy));
+function circle(x, y, [cx, cy], r) {
+  return Math.hypot(x - cx, y - cy) - r;
 }
 
-function signedDistance(x, y, poly) {
-  let d = Infinity;
-  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
-    d = Math.min(d, distToSegment(x, y, poly[j], poly[i]));
-  }
-  return inPolygon(x, y, poly) ? -d : d;
-}
-
-function rotate(points, angleDeg, cx = 0.5, cy = 0.5) {
-  const a = (angleDeg * Math.PI) / 180;
-  const cos = Math.cos(a);
-  const sin = Math.sin(a);
-  return points.map(([x, y]) => [cx + (x - cx) * cos - (y - cy) * sin, cy + (x - cx) * sin + (y - cy) * cos]);
-}
+const mix = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t);
+const clamp01 = (v) => Math.min(1, Math.max(0, v));
 
 function over(dst, [r, g, b, a]) {
   // Source-over compositing on straight (non-premultiplied) colours.
@@ -132,48 +114,34 @@ function render(size, shade, samples = 4) {
   return out;
 }
 
-// ---------- App icon: a tilted post-it with a curled corner ----------
+// ---------- App icon ----------
+// Two stacked knowledge cards with a spark: the moment a card comes back.
+// The tile follows the macOS icon grid (824 of 1024 px).
 
 function appIconShader() {
-  const angle = -7;
-  const s = 0.12; // margin
-  const e = 0.88;
-  const fold = 0.17;
-  const note = rotate([[s, s], [e, s], [e, e - fold], [e - fold, e], [s, e]], angle);
-  const flap = rotate([[e, e - fold], [e - fold, e], [e - fold - 0.02, e - fold - 0.02]], angle);
-  const strip = rotate([[s, s], [e, s], [e, s + 0.11], [s, s + 0.11]], angle);
-  const lines = [
-    [[0.24, 0.42], [0.72, 0.4]],
-    [[0.24, 0.55], [0.66, 0.54]],
-    [[0.24, 0.68], [0.52, 0.675]]
-  ].map((seg) => rotate(seg, angle));
-  const shadowPoly = note.map(([x, y]) => [x + 0.004, y + 0.028]);
+  const u = (v) => v / 1024;
+  const tile = [u(100), u(100), u(924), u(924)];
+  const back = [u(364), u(292), u(764), u(618)];
+  const front = [u(260), u(404), u(672), u(740)];
+  const spark = [u(764), u(292)];
 
   return (x, y) => {
     let px = [0, 0, 0, 0];
-    // soft shadow
-    const sd = signedDistance(x, y, shadowPoly);
-    const blur = 0.045;
-    const shadowA = 0.38 * Math.min(1, Math.max(0, (blur - sd) / (2 * blur)));
-    if (shadowA > 0) px = over(px, [40, 30, 10, shadowA]);
+    const shadow = roundedRect(x, y - u(12), tile, u(186));
+    px = over(px, [20, 20, 45, 0.3 * clamp01((u(26) - shadow) / u(44))]);
+    if (roundedRect(x, y, tile, u(186)) > 0) return px;
 
-    if (inPolygon(x, y, note)) {
-      // paper with a darker adhesive strip
-      px = over(px, inPolygon(x, y, strip) ? [250, 222, 92, 1] : [255, 238, 120, 1]);
-      // ink lines
-      for (const seg of lines) {
-        if (distToSegment(x, y, seg[0], seg[1]) < 0.022) px = over(px, [52, 62, 92, 0.92]);
-      }
-      // subtle shading near the fold
-      const dFold = distToSegment(x, y, note[2], note[3]);
-      if (dFold < 0.05) px = over(px, [150, 120, 20, 0.18 * (1 - dFold / 0.05)]);
+    px = over(px, [...mix([126, 130, 199], [77, 81, 146], clamp01((y - u(100)) / u(824))), 1]);
+
+    const inFront = roundedRect(x, y, front, u(60));
+    const inSpark = circle(x, y, spark, u(62));
+    if (roundedRect(x, y, back, u(60)) < 0 && inFront > u(24) && inSpark > u(24)) {
+      px = over(px, [255, 255, 255, 0.46]);
     }
-    if (inPolygon(x, y, flap)) {
-      // underside of the curled corner, lighter towards the crease
-      const d = distToSegment(x, y, flap[0], flap[1]);
-      const tShade = Math.min(1, d / 0.12);
-      px = over(px, [255 - 14 * tShade, 250 - 20 * tShade, 214 - 60 * tShade, 1]);
-    }
+    if (inFront < 0) px = over(px, [255, 255, 255, 1]);
+    if (roundedRect(x, y, [u(328), u(510), u(604), u(548)], u(19)) < 0) px = over(px, [101, 105, 173, 1]);
+    if (roundedRect(x, y, [u(328), u(596), u(516), u(634)], u(19)) < 0) px = over(px, [101, 105, 173, 0.45]);
+    if (inSpark < 0) px = over(px, [240, 188, 101, 1]);
     return px;
   };
 }
@@ -181,26 +149,26 @@ function appIconShader() {
 // ---------- Menu bar icon: template image (black + alpha) ----------
 
 function trayShader() {
-  // Outlined note with a folded corner and two lines of "text".
-  const s = 0.13;
-  const e = 0.87;
-  const fold = 0.27;
-  const w = 0.085; // stroke width
-  const outer = [[s, s], [e, s], [e, e - fold], [e - fold, e], [s, e]];
-  const flap = [[e, e - fold], [e - fold, e], [e - fold, e - fold]];
-  const strokes = [
-    [[0.32, 0.36], [0.68, 0.36]],
-    [[0.32, 0.53], [0.56, 0.53]],
-    [flap[0], flap[2]],
-    [flap[2], flap[1]]
-  ];
+  const u = (v) => v / 18;
+  const back = [u(5), u(3), u(15.2), u(11.4)];
+  const front = [u(1.8), u(6.6), u(12.2), u(15.4)];
+  const spark = [u(15), u(3.4)];
+  const black = [0, 0, 0, 1];
+  const clear = [0, 0, 0, 0];
+
   return (x, y) => {
-    const sd = signedDistance(x, y, outer);
-    if (Math.abs(sd + w / 2) <= w / 2) return [0, 0, 0, 1];
-    if (sd > 0) return [0, 0, 0, 0];
-    for (const [a, b] of strokes) if (distToSegment(x, y, a, b) <= w / 2) return [0, 0, 0, 1];
-    if (inPolygon(x, y, flap)) return [0, 0, 0, 0.35];
-    return [0, 0, 0, 0];
+    const inSpark = circle(x, y, spark, u(2.1));
+    if (inSpark < 0) return black;
+    if (inSpark < u(1.1)) return clear;
+    const inFront = roundedRect(x, y, front, u(2.2));
+    if (inFront < 0) {
+      const line1 = roundedRect(x, y, [u(4.1), u(9.3), u(9.9), u(10.5)], u(0.6));
+      const line2 = roundedRect(x, y, [u(4.1), u(11.8), u(8), u(13)], u(0.6));
+      return line1 < 0 || line2 < 0 ? clear : black;
+    }
+    if (inFront < u(1.1)) return clear;
+    const inBack = roundedRect(x, y, back, u(2.2));
+    return inBack < 0 && inBack > -u(1.4) ? black : clear;
   };
 }
 
@@ -214,6 +182,7 @@ function main() {
   const icon = appIconShader();
   const big = render(1024, icon, 3);
   fs.writeFileSync(path.join(ASSETS, 'icon.png'), encodePng(1024, 1024, big));
+  fs.writeFileSync(path.join(ROOT, 'docs', 'icon.png'), encodePng(256, 256, render(256, icon, 5)));
 
   // Build the .icns with macOS tools (sips + iconutil).
   if (process.platform === 'darwin') {

@@ -1,7 +1,9 @@
 'use strict';
 
-// Local JSON storage for post-its, folders and settings.
+// Local JSON storage for cards, folders and settings.
 // The file lives in the app's user-data folder; nothing leaves the device.
+// In the data file and in this module a card is called a "note"; that name is
+// kept so existing data files stay compatible.
 
 const fs = require('fs');
 const path = require('path');
@@ -9,7 +11,9 @@ const crypto = require('crypto');
 const RichText = require('../shared/richtext');
 
 const VERSION = 2;
-const COLORS = ['yellow', 'pink', 'blue', 'green', 'orange'];
+// Card labels. "none" is the default for new cards.
+const COLORS = ['none', 'yellow', 'pink', 'blue', 'green', 'orange'];
+const APPEARANCES = ['system', 'light', 'dark'];
 const TYPES = ['reminder', 'question'];
 const MODES = ['choice', 'input'];
 const MAX_TITLE = 120;
@@ -22,7 +26,8 @@ const DEFAULT_SETTINGS = Object.freeze({
   maxMinutes: 45,
   reminderSeconds: 30,
   paused: false,
-  unfiledActive: true
+  unfiledActive: true,
+  appearance: 'system'
 });
 
 function clampNumber(value, min, max, fallback) {
@@ -51,7 +56,8 @@ function sanitizeSettings(input, base = DEFAULT_SETTINGS) {
     maxMinutes,
     reminderSeconds: Math.round(clampNumber(src.reminderSeconds, 5, 600, base.reminderSeconds)),
     paused: typeof src.paused === 'boolean' ? src.paused : base.paused,
-    unfiledActive: typeof src.unfiledActive === 'boolean' ? src.unfiledActive : base.unfiledActive
+    unfiledActive: typeof src.unfiledActive === 'boolean' ? src.unfiledActive : base.unfiledActive,
+    appearance: APPEARANCES.includes(src.appearance) ? src.appearance : base.appearance
   };
 }
 
@@ -100,7 +106,7 @@ function sanitizeNote(input, existing, folderIds = null) {
     title: oneLine(src.title, MAX_TITLE),
     text,
     content,
-    color: COLORS.includes(src.color) ? src.color : 'yellow',
+    color: COLORS.includes(src.color) ? src.color : 'none',
     type: TYPES.includes(src.type) ? src.type : 'reminder',
     folderId,
     active: typeof src.active === 'boolean' ? src.active : (existing ? existing.active !== false : true),
@@ -272,7 +278,7 @@ function createStore(filePath) {
   }
 
   /**
-   * Deletes a folder but never its post-its: those of a subfolder move up to
+   * Deletes a folder but never its cards: those of a subfolder move up to
    * its parent; those of a top-level folder (and its subfolders, which are
    * deleted with it) are kept without a folder.
    */
@@ -288,7 +294,7 @@ function createStore(filePath) {
 
   /**
    * Sets a top-level folder (or the "unfiled" group) active or paused.
-   * Subfolders only organise post-its; they follow their parent.
+   * Subfolders only organise cards; they follow their parent.
    */
   function setFolderActive(id, active) {
     if (id === UNFILED) {
@@ -369,6 +375,7 @@ module.exports = {
   sanitizeFolder,
   sanitizeSettings,
   COLORS,
+  APPEARANCES,
   DEFAULT_SETTINGS,
   UNFILED
 };

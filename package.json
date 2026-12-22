@@ -1,25 +1,25 @@
 {
   "name": "procrastinote",
   "productName": "ProcrastiNote",
-  "version": "1.0.0",
-  "description": "Study sticky notes that pop up while you work.",
+  "version": "2.0.0",
+  "description": "Knowledge cards that come back while you work.",
   "main": "src/main/main.js",
   "license": "MIT",
   "private": true,
   "scripts": {
     "start": "electron .",
-    "test": "node --test tests/unit/",
-    "test:e2e": "node --test --test-concurrency=1 tests/e2e/",
+    "test": "node --test 'tests/unit/*.test.js'",
+    "test:e2e": "node --test --test-concurrency=5 'tests/e2e/*.test.js'",
     "icons": "node scripts/make-icons.js",
+    "ui-icons": "node scripts/make-ui-icons.js",
+    "screenshots": "node scripts/make-screenshots.js",
     "package": "node scripts/package.js",
     "install-app": "node scripts/install-app.js"
-  },
-  "dependencies": {
-    "@fontsource/patrick-hand": "^5.3.1"
   },
   "devDependencies": {
     "@electron/packager": "^20.3.1",
     "electron": "^45.7.0",
+    "lucide-static": "^1.95.0",
     "playwright": "^1.66.0"
   }
 }

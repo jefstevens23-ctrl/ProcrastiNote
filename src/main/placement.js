@@ -1,7 +1,8 @@
 'use strict';
 
-// Chooses a random spot for a pop-up inside the visible screen area,
-// avoiding post-its that are already on screen where possible.
+// Window placement: a random spot for pop-ups inside the visible screen area,
+// avoiding cards that are already on screen where possible, and safe bounds
+// for the library window when screens have changed.
 
 const EDGE_MARGIN = 24;
 
@@ -36,4 +37,25 @@ function clampToArea(bounds, workArea) {
   return { ...bounds, x: Math.round(x), y: Math.round(y) };
 }
 
-module.exports = { randomPosition, clampToArea, overlaps };
+/**
+ * Bounds for the library window: the remembered ones when they still fall on
+ * a connected screen, otherwise large and centred on the current screen.
+ */
+function libraryBounds(saved, workAreas, currentArea, minimum) {
+  const area = saved && workAreas.find((candidate) => overlaps(saved, candidate));
+  if (area) {
+    const width = Math.min(area.width, Math.max(minimum.width, Math.round(saved.width)));
+    const height = Math.min(area.height, Math.max(minimum.height, Math.round(saved.height)));
+    return clampToArea({ x: saved.x, y: saved.y, width, height }, area);
+  }
+  const width = Math.min(currentArea.width, Math.min(1720, Math.max(1060, Math.round(currentArea.width * 0.86))));
+  const height = Math.min(currentArea.height, Math.min(1120, Math.max(740, Math.round(currentArea.height * 0.9))));
+  return {
+    x: Math.round(currentArea.x + (currentArea.width - width) / 2),
+    y: Math.round(currentArea.y + (currentArea.height - height) / 2),
+    width,
+    height
+  };
+}
+
+module.exports = { randomPosition, clampToArea, overlaps, libraryBounds };

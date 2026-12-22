@@ -1,5 +1,5 @@
 /*
- * Formatted post-it text.
+ * Formatted card text.
  *
  * Text is stored as a list of runs: { t: 'text', b?: true, hl?: 'yellow', s?: 1 }
  *   b  — bold
@@ -72,11 +72,15 @@
     return fromChars(chars.slice(start, end));
   }
 
+  /**
+   * One entry per UTF-16 unit, the same unit as DOM selections, so positions
+   * stay right in text with emoji.
+   */
   function toChars(runs) {
     const chars = [];
     for (const run of runs || []) {
       const style = cleanStyle(run);
-      for (const c of run.t) chars.push({ c, ...style });
+      for (const c of run.t.split('')) chars.push({ c, ...style });
     }
     return chars;
   }
@@ -134,7 +138,7 @@
     const to = Math.min(chars.length, Math.max(start, end));
     const before = from > 0 ? chars[from - 1] : null;
     const style = before && before.c !== '\n' ? cleanStyle(before) : {};
-    const inserted = Array.from(String(text)).map((c) => ({ c, ...style }));
+    const inserted = String(text).split('').map((c) => ({ c, ...style }));
     chars.splice(from, to - from, ...inserted);
     return fromChars(chars);
   }
