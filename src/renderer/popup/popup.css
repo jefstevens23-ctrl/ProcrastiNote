@@ -1,0 +1,51 @@
+/* Pop-up window: transparent margin for the shadow, dragging and motion. */
+
+html, body { height: auto; background: transparent; overflow: hidden; }
+
+/* Keep in sync with STAGE_MARGIN in popup.js */
+.stage { display: inline-block; padding: 28px; }
+
+.popup {
+  outline: none;
+  box-shadow:
+    0 1px 4px light-dark(rgba(24, 26, 50, 0.14), rgba(0, 0, 0, 0.4)),
+    0 9px 22px light-dark(rgba(24, 26, 50, 0.22), rgba(0, 0, 0, 0.5));
+  opacity: 0;
+}
+
+/* The header moves the window, like a title bar. The rest stays free for
+   reading, scrolling and pausing the countdown. */
+.popup-header { -webkit-app-region: drag; }
+
+.popup.is-open { opacity: 1; animation: popup-in 280ms var(--ease); }
+.popup.is-leaving { opacity: 0; animation: popup-out 170ms ease-in; }
+
+/* One soft ring when the card arrives, so it is noticed without shouting. */
+.popup::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  box-shadow: inset 0 0 0 2px var(--accent);
+  opacity: 0;
+}
+.popup.is-open::after { animation: arrival 1.4s ease-out 200ms; }
+.popup.is-calling::after { animation: arrival 0.7s ease-out 2; }
+
+.popup.is-shaking .popup-answers, .popup.is-shaking .popup-input { animation: nudge 260ms ease-in-out; }
+
+@keyframes popup-in { from { opacity: 0; transform: translateY(10px) scale(0.985); } }
+@keyframes popup-out { from { opacity: 1; } to { transform: scale(0.985); } }
+@keyframes arrival { 0% { opacity: 0; } 25% { opacity: 0.8; } 100% { opacity: 0; } }
+@keyframes nudge {
+  25% { transform: translateX(-4px); }
+  60% { transform: translateX(3px); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .popup.is-open { animation: fade-in 200ms ease-out; }
+  .popup.is-leaving { animation: fade-out 120ms ease-in; }
+  .popup.is-shaking .popup-answers, .popup.is-shaking .popup-input { animation: none; }
+  @keyframes fade-out { from { opacity: 1; } }
+}
