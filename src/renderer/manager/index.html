@@ -43,6 +43,7 @@
             <p class="board-sub" id="board-sub"></p>
           </div>
           <div class="board-actions">
+            <button class="btn small" id="add-subfolder" type="button" hidden>＋ <span data-i18n="addSubfolder"></span></button>
             <button class="btn small" id="activate-all" type="button" data-i18n="activateAll"></button>
             <button class="btn small" id="pause-all" type="button" data-i18n="pauseAll"></button>
           </div>
@@ -209,6 +210,7 @@
   </dialog>
 
   <div class="menu" id="folder-menu" role="menu" hidden>
+    <button type="button" role="menuitem" data-menu="subfolder" data-i18n="addSubfolder"></button>
     <button type="button" role="menuitem" data-menu="rename" data-i18n="renameFolder"></button>
     <button type="button" role="menuitem" data-menu="solo" data-i18n="soloFolder"></button>
     <button type="button" role="menuitem" data-menu="delete" class="danger" data-i18n="deleteFolder"></button>

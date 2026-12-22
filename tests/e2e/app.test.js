@@ -217,6 +217,87 @@ test('ProcrastiNote end to end', { timeout: 120000 }, async () => {
     }, mitose.id);
     assert.equal(JSON.parse(fs.readFileSync(dataFile, 'utf8')).notes[3].folderId, strategie.id);
 
+    // Subfolders: created from the board and from the menu, sorted naturally.
+    const nameNewFolder = async (name) => {
+      const input = manager.locator('.rename-input');
+      await input.waitFor();
+      await input.fill(name);
+      await input.press('Enter');
+      await manager.waitForSelector(`.folder-row.sub .nav-item:has-text("${name}")`);
+    };
+    const readData = () => JSON.parse(fs.readFileSync(dataFile, 'utf8'));
+    const rowOf = (id) => manager.locator('.folder-row', { has: manager.locator(`[data-group="${id}"]`) });
+    const openMenu = async (id) => {
+      await rowOf(id).hover();
+      await rowOf(id).locator('.more').click();
+    };
+    const beforeSubfolders = await eligible();
+    await manager.click(`.nav-item[data-group="${strategie.id}"]`);
+    await manager.click('#add-subfolder');
+    await nameNewFolder('hc10');
+    await openMenu(strategie.id);
+    await manager.click('#folder-menu [data-menu="subfolder"]');
+    await nameNewFolder('hc3');
+    const hc10 = readData().folders.find((f) => f.name === 'hc10');
+    const hc2 = readData().folders.find((f) => f.name === 'hc3');
+    assert.equal(hc10.parentId, strategie.id);
+    assert.equal(hc2.parentId, strategie.id);
+
+    // Double-clicking renames; subfolders have no switch of their own.
+    await manager.dblclick(`.nav-item[data-group="${hc2.id}"] .nav-name`);
+    await nameNewFolder('hc2');
+    assert.deepEqual(await manager.locator('.folder-row.sub .nav-name').allTextContents(), ['hc2', 'hc10']);
+    assert.equal(await manager.locator('.folder-row.sub .switch').count(), 0);
+    await openMenu(hc2.id);
+    assert.equal(await manager.locator('#folder-menu [data-menu="solo"]').isVisible(), false);
+    assert.equal(await manager.locator('#folder-menu [data-menu="subfolder"]').isVisible(), false);
+    await manager.keyboard.press('Escape');
+
+    // The parent shows everything, grouped per subfolder.
+    await manager.click(`.nav-item[data-group="${strategie.id}"]`);
+    await manager.dragAndDrop(`.card[data-id="${reminder.id}"]`, `.nav-item[data-group="${hc2.id}"]`);
+    await manager.waitForSelector('.board-section:has-text("hc2")');
+    await manager.dragAndDrop(`.card[data-id="${mitose.id}"]`, `.nav-item[data-group="${hc10.id}"]`);
+    await manager.waitForSelector('.board-section:has-text("hc10")');
+    assert.equal(await manager.locator('#board .card').count(), 2);
+    assert.equal(readData().notes[0].folderId, hc2.id);
+    await manager.mouse.move(5, 500);
+    await manager.waitForTimeout(300);
+    await shot(manager, 'folders.png');
+
+    // The folder list in the editor offers subfolders; the preview shows the parent.
+    await manager.click(`.nav-item[data-group="${hc2.id}"]`);
+    await manager.waitForFunction(() => document.querySelectorAll('#board .card').length === 1);
+    await manager.click('#new-note');
+    assert.equal(await manager.inputValue('#f-folder'), hc2.id);
+    assert.deepEqual(await manager.locator('#f-folder option').allTextContents(),
+      ['Zonder map', 'Strategie', 'Strategie › hc2', 'Strategie › hc10', 'Wiskunde']);
+    await manager.waitForFunction(() => document.getElementById('preview-badge').textContent === 'Herinnering · Strategie');
+    await manager.click('#editor-cancel');
+
+    // Collapsing hides the subfolders and selects the parent.
+    await rowOf(strategie.id).locator('.chevron').click();
+    assert.equal(await manager.locator('.folder-row.sub').count(), 0);
+    assert.equal(await manager.textContent('#board-title'), 'Strategie');
+    await rowOf(strategie.id).locator('.chevron').click();
+    assert.equal(await manager.locator('.folder-row.sub').count(), 2);
+
+    // Pop-ups: nothing changes, and pausing the parent pauses its subfolders.
+    assert.deepEqual(await eligible(), beforeSubfolders);
+    await switchOf(strategie.id).click();
+    await manager.waitForSelector(`.nav-item[data-group="${hc2.id}"].paused`);
+    assert.deepEqual(await eligible(), ['Afge', 'Hoev']);
+    await switchOf(strategie.id).click();
+    await manager.waitForSelector(`.nav-item[data-group="${hc2.id}"]:not(.paused)`);
+
+    // Deleting a subfolder moves its post-its to the parent.
+    manager.once('dialog', (d) => d.accept());
+    await openMenu(hc10.id);
+    await manager.click('#folder-menu [data-menu="delete"]');
+    await manager.waitForFunction(() => document.querySelectorAll('.folder-row.sub').length === 1);
+    assert.equal(readData().notes[3].folderId, strategie.id);
+    await manager.click('.nav-item[data-group="all"]');
+
     // Use a very short interval so the scheduler fires a pop-up by itself.
     await app.evaluate(() => {
       const { store, scheduler } = global.procrastinote;
@@ -281,7 +362,7 @@ test('ProcrastiNote end to end', { timeout: 120000 }, async () => {
     assert.equal(await page.locator('.paper-title').textContent(), 'Value Proposition Management');
     assert.equal(await page.locator('.rt-hl-pink.rt-s1').textContent(), 'VPM');
     assert.equal(await page.locator('.rt-item').count(), 2);
-    assert.match(await page.locator('#badge').textContent(), /Strategie/);
+    assert.equal(await page.locator('#badge').textContent(), 'Herinnering · Strategie');
     await shot(page, 'popup-reminder.png', { omitBackground: true });
     await page.click('text=Langer tonen');
     assert.equal(await page.locator('#timer').isHidden(), true);
@@ -341,9 +422,9 @@ test('ProcrastiNote end to end', { timeout: 120000 }, async () => {
     manager.once('dialog', (d) => d.accept());
     await manager.locator('.folder-row', { has: manager.locator(`[data-group="${wiskunde.id}"]`) }).locator('.more').click();
     await manager.click('#folder-menu [data-menu="delete"]');
-    await manager.waitForFunction(() => document.querySelectorAll('.folder-list .nav-item').length === 2);
+    await manager.waitForFunction(() => document.querySelectorAll('.folder-row:not(.sub) .nav-item').length === 2);
     const afterFolderDelete = JSON.parse(fs.readFileSync(dataFile, 'utf8'));
-    assert.equal(afterFolderDelete.folders.length, 1);
+    assert.equal(afterFolderDelete.folders.filter((f) => !f.parentId).length, 1);
     assert.equal(afterFolderDelete.notes.find((n) => n.id === choice.id).folderId, null);
 
     assert.deepEqual(errors, []);

@@ -180,7 +180,7 @@ function start() {
     ipcMain.handle('postit:get', forPostit((entry) => {
       const note = store.getNote(entry.noteId);
       if (!note) return null;
-      const folder = note.folderId ? store.getFolder(note.folderId) : null;
+      const folder = note.folderId ? store.getRootFolder(note.folderId) : null;
       const view = {
         id: note.id,
         title: note.title,
@@ -246,7 +246,7 @@ function start() {
         paused: store.getSettings().paused,
         noteCount: store.listNotes().length,
         eligibleCount: store.eligibleNotes().length,
-        folders: store.listFolders(),
+        folders: store.listFolders().filter((f) => !f.parentId),
         unfiledActive: store.getSettings().unfiledActive,
         openAtLogin: getOpenAtLogin(),
         locale
