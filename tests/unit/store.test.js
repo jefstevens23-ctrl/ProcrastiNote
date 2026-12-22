@@ -16,7 +16,7 @@ test('sanitizeNote validates reminders and questions', () => {
   assert.equal(sanitizeNote({ text: '  ' }).error, 'errTextRequired');
   const { note } = sanitizeNote({ text: 'a\r\nb', color: 'purple', type: 'x' });
   assert.equal(note.text, 'a\nb');
-  assert.equal(note.color, 'yellow');
+  assert.equal(note.color, 'none');
   assert.equal(note.type, 'reminder');
   assert.equal(note.question, undefined);
 
@@ -39,6 +39,12 @@ test('sanitizeSettings keeps max >= min and clamps values', () => {
   assert.equal(s.maxMinutes, 30);
   assert.equal(s.reminderSeconds, 5);
   assert.deepEqual(sanitizeSettings(null), { ...DEFAULT_SETTINGS });
+});
+
+test('appearance falls back to the system theme and keeps valid choices', () => {
+  assert.equal(sanitizeSettings({}).appearance, 'system');
+  assert.equal(sanitizeSettings({ appearance: 'dark' }).appearance, 'dark');
+  assert.equal(sanitizeSettings({ appearance: 'neon' }, { ...DEFAULT_SETTINGS, appearance: 'light' }).appearance, 'light');
 });
 
 test('store saves, updates, records stats, deletes and reloads', () => {

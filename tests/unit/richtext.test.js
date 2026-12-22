@@ -60,3 +60,11 @@ test('styleAt reports shared styles of a selection', () => {
   assert.deepEqual(RT.styleAt(runs, 0, 2), { b: true, hl: 'blue' });
   assert.deepEqual(RT.styleAt(runs, 0, 3), { b: true, hl: null });
 });
+
+test('positions stay right in text with emoji', () => {
+  // DOM selections count an emoji as two units.
+  const text = '🧠 kennis';
+  const runs = RT.applyFormat(RT.runsFromText(text), 3, text.length, { type: 'bold' });
+  assert.deepEqual(runs, [{ t: '🧠 ' }, { t: 'kennis', b: true }]);
+  assert.deepEqual(RT.replaceRange(runs, 0, 2, '💡'), [{ t: '💡 ' }, { t: 'kennis', b: true }]);
+});
