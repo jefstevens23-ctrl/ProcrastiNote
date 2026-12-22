@@ -55,14 +55,21 @@ function sanitizeSettings(input, base = DEFAULT_SETTINGS) {
   };
 }
 
-function sanitizeFolder(input, existing) {
+/**
+ * Validates a folder. A folder may sit inside a top-level folder
+ * (`rootIds`); folders are nested one level deep.
+ */
+function sanitizeFolder(input, existing, rootIds = []) {
   const src = input && typeof input === 'object' ? input : {};
   const name = oneLine(src.name, MAX_FOLDER_NAME);
   if (!name) return { error: 'errFolderName' };
+  const id = existing ? existing.id : (typeof src.id === 'string' && src.id ? src.id : crypto.randomUUID());
+  const parentId = src.parentId === undefined && existing ? existing.parentId : src.parentId;
   return {
     folder: {
-      id: existing ? existing.id : (typeof src.id === 'string' && src.id ? src.id : crypto.randomUUID()),
+      id,
       name,
+      parentId: parentId !== id && rootIds.includes(parentId) ? parentId : null,
       active: typeof src.active === 'boolean' ? src.active : (existing ? existing.active : true),
       createdAt: existing ? existing.createdAt : (typeof src.createdAt === 'string' ? src.createdAt : new Date().toISOString())
     }
@@ -149,8 +156,10 @@ function createStore(filePath) {
         const backup = `${filePath.replace(/\.json$/, '')}.v${parsed.version || 1}-backup.json`;
         if (!fs.existsSync(backup)) fs.writeFileSync(backup, raw, 'utf8');
       }
-      const folders = (Array.isArray(parsed.folders) ? parsed.folders : [])
-        .map((f) => sanitizeFolder(f, f && f.id ? f : null).folder)
+      const rawFolders = Array.isArray(parsed.folders) ? parsed.folders : [];
+      const rootIds = rawFolders.filter((f) => f && f.id && !f.parentId).map((f) => f.id);
+      const folders = rawFolders
+        .map((f) => sanitizeFolder(f, f && f.id ? f : null, rootIds).folder)
         .filter(Boolean);
       const folderIds = folders.map((f) => f.id);
       const notes = (Array.isArray(parsed.notes) ? parsed.notes : [])
@@ -181,6 +190,12 @@ function createStore(filePath) {
   const clone = (x) => structuredClone(x);
   const findNote = (id) => data.notes.find((n) => n.id === id) || null;
   const findFolder = (id) => data.folders.find((f) => f.id === id) || null;
+
+  /** The top-level folder a folder belongs to (itself when not nested). */
+  function findRoot(id) {
+    const f = findFolder(id);
+    return f && f.parentId ? findFolder(f.parentId) || f : f;
+  }
 
   // ---------- Notes ----------
 
@@ -246,7 +261,9 @@ function createStore(filePath) {
 
   function saveFolder(input) {
     const existing = input && input.id ? findFolder(input.id) : null;
-    const result = sanitizeFolder(input, existing);
+    const hasChildren = Boolean(existing && data.folders.some((f) => f.parentId === existing.id));
+    const rootIds = hasChildren ? [] : data.folders.filter((f) => !f.parentId).map((f) => f.id);
+    const result = sanitizeFolder(input, existing, rootIds);
     if (result.error) return result;
     if (existing) data.folders[data.folders.indexOf(existing)] = result.folder;
     else data.folders.push(result.folder);
@@ -254,22 +271,31 @@ function createStore(filePath) {
     return { folder: clone(result.folder) };
   }
 
-  /** Deletes a folder; its post-its are kept without a folder. */
+  /**
+   * Deletes a folder but never its post-its: those of a subfolder move up to
+   * its parent; those of a top-level folder (and its subfolders, which are
+   * deleted with it) are kept without a folder.
+   */
   function deleteFolder(id) {
-    if (!findFolder(id)) return false;
-    data.folders = data.folders.filter((f) => f.id !== id);
-    for (const n of data.notes) if (n.folderId === id) n.folderId = null;
+    const folder = findFolder(id);
+    if (!folder) return false;
+    const removed = data.folders.filter((f) => f.id === id || f.parentId === id).map((f) => f.id);
+    data.folders = data.folders.filter((f) => !removed.includes(f.id));
+    for (const n of data.notes) if (removed.includes(n.folderId)) n.folderId = folder.parentId;
     persist();
     return true;
   }
 
-  /** Sets a folder (or the "unfiled" group) active or paused. */
+  /**
+   * Sets a top-level folder (or the "unfiled" group) active or paused.
+   * Subfolders only organise post-its; they follow their parent.
+   */
   function setFolderActive(id, active) {
     if (id === UNFILED) {
       data.settings.unfiledActive = Boolean(active);
     } else {
       const f = findFolder(id);
-      if (!f) return false;
+      if (!f || f.parentId) return false;
       f.active = Boolean(active);
     }
     persist();
@@ -278,8 +304,9 @@ function createStore(filePath) {
 
   /** Makes only this folder (or only "unfiled") active. */
   function soloFolder(id) {
-    if (id !== UNFILED && !findFolder(id)) return false;
-    for (const f of data.folders) f.active = f.id === id;
+    const target = findFolder(id);
+    if (id !== UNFILED && (!target || target.parentId)) return false;
+    for (const f of data.folders) if (!f.parentId) f.active = f.id === id;
     data.settings.unfiledActive = id === UNFILED;
     persist();
     return true;
@@ -289,7 +316,7 @@ function createStore(filePath) {
 
   function isGroupActive(folderId) {
     if (!folderId) return data.settings.unfiledActive;
-    const f = findFolder(folderId);
+    const f = findRoot(folderId);
     return f ? f.active : data.settings.unfiledActive;
   }
 
@@ -324,7 +351,7 @@ function createStore(filePath) {
     moveNote,
     recordStat,
     listFolders,
-    getFolder: (id) => (findFolder(id) ? clone(findFolder(id)) : null),
+    getRootFolder: (id) => (findRoot(id) ? clone(findRoot(id)) : null),
     saveFolder,
     deleteFolder,
     setFolderActive,

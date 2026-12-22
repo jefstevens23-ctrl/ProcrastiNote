@@ -55,16 +55,43 @@
   }
 
   const folderById = (id) => folders.find((f) => f.id === id) || null;
-  const groupActive = (folderId) => {
-    const f = folderId ? folderById(folderId) : null;
-    return f ? f.active : unfiledActive;
+  const rootFolders = () => folders.filter((f) => !f.parentId);
+  // Subfolders are sorted by name, so "hc2" comes before "hc10".
+  const subfoldersOf = (id) => folders
+    .filter((f) => f.parentId === id)
+    .sort((a, b) => a.name.localeCompare(b.name, strings.lang, { numeric: true, sensitivity: 'base' }));
+  const rootOf = (id) => {
+    const f = id ? folderById(id) : null;
+    return f && f.parentId ? folderById(f.parentId) || f : f;
   };
+  const folderPath = (f) => (f.parentId ? `${rootOf(f.id).name} › ${f.name}` : f.name);
+  // Subfolders only organise post-its: pop-ups follow the top-level folder.
+  const groupActive = (folderId) => {
+    const root = rootOf(folderId);
+    return root ? root.active : unfiledActive;
+  };
+
+  // Collapsed folders are remembered between sessions.
+  const COLLAPSED_KEY = 'collapsedFolders';
+  let collapsed = new Set();
+  try {
+    collapsed = new Set(JSON.parse(localStorage.getItem(COLLAPSED_KEY)) || []);
+  } catch (_) { /* start with everything open */ }
+
+  function setCollapsed(id, value) {
+    if (value) collapsed.add(id);
+    else collapsed.delete(id);
+    localStorage.setItem(COLLAPSED_KEY, JSON.stringify([...collapsed]));
+  }
   const isEligible = (note) => note.active !== false && groupActive(note.folderId);
 
   function notesInGroup(g = group) {
     if (g === ALL) return notes;
     if (g === UNFILED) return notes.filter((n) => !n.folderId || !folderById(n.folderId));
-    return notes.filter((n) => n.folderId === g);
+    return notes.filter((n) => {
+      const f = n.folderId ? folderById(n.folderId) : null;
+      return Boolean(f && (f.id === g || f.parentId === g));
+    });
   }
 
   // ---------- Tabs ----------
@@ -138,63 +165,97 @@
     const list = $('folder-list');
     list.replaceChildren();
 
-    for (const folder of folders) {
-      const count = notes.filter((n) => n.folderId === folder.id).length;
-      let main;
-      if (renamingId === folder.id) {
-        main = el('input', { type: 'text', className: 'rename-input', value: folder.name, maxLength: 60 });
-        let done = false;
-        const finish = async (save) => {
-          if (done) return;
-          done = true;
-          renamingId = null;
-          const name = main.value.trim();
-          if (save && name && name !== folder.name) await api.saveFolder({ ...folder, name });
-          await refresh();
-        };
-        main.addEventListener('keydown', (e) => {
-          if (e.key === 'Enter') { e.preventDefault(); finish(true); }
-          if (e.key === 'Escape') { e.preventDefault(); finish(false); }
-        });
-        main.addEventListener('blur', () => finish(true));
-        requestAnimationFrame(() => { main.focus(); main.select(); });
-      } else {
-        main = navRow({
-          className: `nav-item${group === folder.id ? ' selected' : ''}${folder.active ? '' : ' paused'}`,
-          dataset: { group: folder.id }
-        }, [
-          el('span', { className: 'nav-name', textContent: folder.name, title: folder.name }),
-          el('span', { className: 'nav-count', textContent: String(count) }),
-          groupSwitch(folder.id, folder.active)
-        ]);
-        main.addEventListener('click', () => selectGroup(folder.id));
-        main.addEventListener('dblclick', () => startRename(folder.id));
-        makeDropTarget(main, folder.id);
-      }
-      const more = el('button', { type: 'button', className: 'icon-btn more', textContent: '⋯', title: t('renameFolder') });
-      more.setAttribute('aria-haspopup', 'menu');
-      more.addEventListener('click', (e) => {
-        e.stopPropagation();
-        openFolderMenu(folder, more);
-      });
-      list.append(el('div', { className: 'folder-row' }, [main, more]));
+    const nested = folders.some((f) => f.parentId);
+    for (const folder of rootFolders()) {
+      const children = subfoldersOf(folder.id);
+      const open = !collapsed.has(folder.id);
+      list.append(folderRow(folder, { nested, children, open }));
+      if (open) for (const child of children) list.append(folderRow(child, { nested }));
     }
 
     // "No folder" only makes sense once folders exist.
     if (folders.length) {
-      const count = notesInGroup(UNFILED).length;
       const unfiled = navRow({
         className: `nav-item${group === UNFILED ? ' selected' : ''}${unfiledActive ? '' : ' paused'}`,
         dataset: { group: UNFILED }
       }, [
+        nested ? el('span', { className: 'chevron-space' }) : null,
         el('span', { className: 'nav-name', textContent: t('noFolder') }),
-        el('span', { className: 'nav-count', textContent: String(count) }),
+        el('span', { className: 'nav-count', textContent: String(notesInGroup(UNFILED).length) }),
         groupSwitch(UNFILED, unfiledActive)
       ]);
       unfiled.addEventListener('click', () => selectGroup(UNFILED));
       makeDropTarget(unfiled, null);
       list.append(el('div', { className: 'folder-row' }, [unfiled, el('span', { className: 'icon-btn more', ariaHidden: 'true' })]));
     }
+  }
+
+  function renameInput(folder) {
+    const input = el('input', { type: 'text', className: 'rename-input', value: folder.name, maxLength: 60 });
+    let done = false;
+    const finish = async (save) => {
+      if (done) return;
+      done = true;
+      renamingId = null;
+      const name = input.value.trim();
+      if (save && name && name !== folder.name) await api.saveFolder({ ...folder, name });
+      await refresh();
+    };
+    input.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); finish(true); }
+      if (e.key === 'Escape') { e.preventDefault(); finish(false); }
+    });
+    input.addEventListener('blur', () => finish(true));
+    requestAnimationFrame(() => { input.focus(); input.select(); });
+    return input;
+  }
+
+  function chevron(folder, open) {
+    const btn = el('button', { type: 'button', className: `chevron${open ? ' open' : ''}`, textContent: '›', title: t('toggleSubfolders') });
+    btn.setAttribute('aria-label', t('toggleSubfolders'));
+    btn.setAttribute('aria-expanded', String(open));
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      setCollapsed(folder.id, open);
+      // Do not leave a hidden subfolder selected.
+      const current = folderById(group);
+      if (open && current && current.parentId === folder.id) selectGroup(folder.id);
+      else renderSidebar();
+    });
+    return btn;
+  }
+
+  /** One sidebar row. Only top-level folders have a pop-up switch. */
+  function folderRow(folder, { nested, children = [], open = false }) {
+    const isSub = Boolean(folder.parentId);
+    let main;
+    if (renamingId === folder.id) {
+      main = renameInput(folder);
+    } else {
+      main = navRow({
+        className: `nav-item${group === folder.id ? ' selected' : ''}${groupActive(folder.id) ? '' : ' paused'}`,
+        dataset: { group: folder.id }
+      }, [
+        children.length ? chevron(folder, open) : (nested ? el('span', { className: 'chevron-space' }) : null),
+        el('span', { className: 'nav-name', textContent: folder.name, title: folder.name }),
+        el('span', { className: 'nav-count', textContent: String(notesInGroup(folder.id).length) }),
+        isSub ? el('span', { className: 'switch-space' }) : groupSwitch(folder.id, folder.active)
+      ]);
+      // The row is redrawn on the first click, so a double click is read
+      // from the click count instead of a dblclick event.
+      main.addEventListener('click', (e) => {
+        if (e.detail === 2) startRename(folder.id);
+        else selectGroup(folder.id);
+      });
+      makeDropTarget(main, folder.id);
+    }
+    const more = el('button', { type: 'button', className: 'icon-btn more', textContent: '⋯', title: t('renameFolder') });
+    more.setAttribute('aria-haspopup', 'menu');
+    more.addEventListener('click', (e) => {
+      e.stopPropagation();
+      openFolderMenu(folder, more);
+    });
+    return el('div', { className: `folder-row${isSub ? ' sub' : ''}` }, [main, more]);
   }
 
   function selectGroup(next) {
@@ -220,6 +281,17 @@
     }
   });
 
+  async function addSubfolder(parentId) {
+    const result = await api.saveFolder({ name: t('newSubfolderName'), parentId });
+    if (!result.folder) return;
+    setCollapsed(parentId, false);
+    group = result.folder.id;
+    renamingId = result.folder.id;
+    await refresh();
+  }
+
+  $('add-subfolder').addEventListener('click', () => addSubfolder(group));
+
   // Folder context menu
   const menu = $('folder-menu');
   let menuFolder = null;
@@ -230,10 +302,12 @@
     menuButton = button;
     button.setAttribute('aria-expanded', 'true');
     const rect = button.getBoundingClientRect();
+    menu.querySelector('[data-menu="subfolder"]').hidden = Boolean(folder.parentId);
+    menu.querySelector('[data-menu="solo"]').hidden = Boolean(folder.parentId);
     menu.hidden = false;
     menu.style.left = `${Math.min(rect.left, window.innerWidth - menu.offsetWidth - 8)}px`;
     menu.style.top = `${rect.bottom + 4}px`;
-    menu.querySelector('button').focus();
+    menu.querySelector('button:not([hidden])').focus();
   }
 
   function closeMenu() {
@@ -254,15 +328,20 @@
     const folder = menuFolder;
     closeMenu();
     if (!folder || !action) return;
+    if (action === 'subfolder') await addSubfolder(folder.id);
     if (action === 'rename') startRename(folder.id);
     if (action === 'solo') {
       await api.soloFolder(folder.id);
       await refresh();
     }
     if (action === 'delete') {
-      if (!window.confirm(t('confirmDeleteFolder', { name: folder.name }))) return;
+      const parent = folder.parentId ? folderById(folder.parentId) : null;
+      let message = 'confirmDeleteFolder';
+      if (parent) message = 'confirmDeleteSubfolder';
+      else if (subfoldersOf(folder.id).length) message = 'confirmDeleteFolderTree';
+      if (!window.confirm(t(message, { name: folder.name, parent: parent ? parent.name : '' }))) return;
       await api.deleteFolder(folder.id);
-      if (group === folder.id) group = ALL;
+      if (group === folder.id) group = parent ? parent.id : ALL;
       await refresh();
     }
   });
@@ -281,7 +360,7 @@
     if (g === ALL) return t('allNotes');
     if (g === UNFILED) return t('noFolder');
     const f = folderById(g);
-    return f ? f.name : t('allNotes');
+    return f ? folderPath(f) : t('allNotes');
   }
 
   function renderBoard() {
@@ -293,6 +372,8 @@
     $('board-title').textContent = groupTitle(group);
     $('board-sub').textContent = visible.length ? t('boardCount', { active: activeCount, total: visible.length }) : '';
     $('board-head').hidden = notes.length === 0;
+    const selected = folderById(group);
+    $('add-subfolder').hidden = !selected || Boolean(selected.parentId);
     $('activate-all').hidden = visible.length === 0 || visible.every((n) => n.active !== false);
     $('pause-all').hidden = visible.length === 0 || visible.every((n) => n.active === false);
 
@@ -302,7 +383,22 @@
     $('empty').querySelector('.empty-note').hidden = notes.length > 0;
 
     const sorted = [...visible].sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)));
-    for (const note of sorted) board.append(renderCard(note));
+    const subfolders = selected ? subfoldersOf(selected.id) : [];
+    // In a folder with subfolders: its own post-its first, then per subfolder.
+    for (const note of sorted) {
+      if (!subfolders.some((f) => f.id === note.folderId)) board.append(renderCard(note));
+    }
+    for (const sub of subfolders) {
+      const inSub = sorted.filter((n) => n.folderId === sub.id);
+      if (!inSub.length) continue;
+      const heading = el('h2', { className: 'board-section' }, [
+        el('button', { type: 'button', textContent: sub.name }),
+        el('span', { className: 'nav-count', textContent: String(inSub.length) })
+      ]);
+      heading.querySelector('button').addEventListener('click', () => selectGroup(sub.id));
+      board.append(heading);
+      for (const note of inSub) board.append(renderCard(note));
+    }
   }
 
   function renderCard(note) {
@@ -326,7 +422,7 @@
       dataset: { id: note.id }
     }, [
       el('div', { className: 'paper' }, [
-        el('span', { className: 'paper-badge', textContent: group === ALL && folder ? `${typeLabel} · ${folder.name}` : typeLabel }),
+        el('span', { className: 'paper-badge', textContent: group === ALL && folder ? `${typeLabel} · ${folderPath(folder)}` : typeLabel }),
         text,
         el('div', { className: 'card-meta', textContent: statsLine(note) })
       ]),
@@ -493,7 +589,11 @@
   function buildFolderSelect() {
     const select = $('f-folder');
     select.replaceChildren(el('option', { value: '', textContent: t('noFolder') }));
-    for (const f of folders) select.append(el('option', { value: f.id, textContent: f.name }));
+    for (const root of rootFolders()) {
+      for (const f of [root, ...subfoldersOf(root.id)]) {
+        select.append(el('option', { value: f.id, textContent: folderPath(f) }));
+      }
+    }
     select.value = draft && draft.folderId ? draft.folderId : '';
   }
 
@@ -560,7 +660,7 @@
     const preview = $('preview');
     COLORS.forEach((c) => preview.classList.remove(`color-${c}`));
     preview.classList.add(`color-${draft.color}`);
-    const folder = draft.folderId ? folderById(draft.folderId) : null;
+    const folder = rootOf(draft.folderId); // pop-ups show the top-level folder
     const typeLabel = draft.type === 'question' ? t('typeQuestion') : t('typeReminder');
     $('preview-badge').textContent = folder ? `${typeLabel} · ${folder.name}` : typeLabel;
 

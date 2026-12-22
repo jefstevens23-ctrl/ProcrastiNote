@@ -22,7 +22,7 @@ The small things are the hardest to remember: a formula, a definition, the one c
   - **Question** — stays until you give the right answer. Choose between **multiple choice** (options are shuffled every time) or a **typed answer** (case, spaces and decimal commas don't matter). A wrong answer keeps the note on screen with short feedback; after two attempts you can reveal the answer.
 - **Formatting that makes notes scannable** — highlight key terms with four highlighter colours, make text bold, bigger or smaller, and start lines with `*` or `-` for neat bullet lists. An optional **topic** sits on top of every note, so you see at a glance what it is about.
 - **Notes that fit their content** — short notes stay compact; longer summaries get a larger post-it instead of tiny text.
-- **Folders per subject** — create and name your own folders, and drag post-its onto them.
+- **Folders per subject, subfolders per chapter** — create and name your own folders, divide them into subfolders, and drag post-its onto them.
 - **Choose what pops up** — pause or activate single post-its or whole folders. The day before an exam, switch on just that subject with *Only this folder active*.
 - **Menu bar app** — no Dock icon. Manage post-its, show one right away, pause pop-ups, switch folders on or off, toggle *Start at Login* or quit, all from the menu bar.
 - **Progress at a glance** — each post-it keeps track of how often it was shown and how often you answered correctly.
@@ -40,6 +40,8 @@ The small things are the hardest to remember: a formula, a definition, the one c
 ![A longer note gets a larger post-it](docs/screenshots/popup-long.png)
 
 ![Manager window](docs/screenshots/manager.png)
+
+![A folder with subfolders](docs/screenshots/folders.png)
 
 ![Post-it editor](docs/screenshots/editor.png)
 
@@ -116,7 +118,9 @@ The editor fills the manager window; make the window larger (or full screen) for
 ### Folders and active post-its
 
 - Click **＋** next to *Folders* in the sidebar to create a folder and type its name. Double-click a folder, or use its **⋯** menu, to rename or delete it. Deleting a folder keeps its post-its under *No folder*.
-- Move a post-it by dragging it onto a folder, or choose the folder in the editor.
+- To divide a folder, for example a course into chapters, open it and click **＋ Add subfolder**, or use its **⋯** menu. Subfolders are sorted by name (*hc2* before *hc10*) and can be collapsed with the arrow. Opening a folder shows all its post-its, grouped per subfolder.
+- Subfolders are for organising only: pop-ups follow the main folder. Deleting a subfolder moves its post-its up to the main folder.
+- Move a post-it by dragging it onto a folder or subfolder, or choose the folder in the editor.
 - Only **active** post-its in **active** folders pop up:
   - the switch next to a folder pauses or activates the whole folder;
   - **Pause** / **Activate** on a post-it (or the *Active* switch in the editor) does the same for one note;
